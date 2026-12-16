@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Copy, Minus, Square, X } from 'lucide-vue-next'
+import { Copy, Minus, Square, X } from '../lib/icons'
 import { overview } from '../lib/api'
 import { t } from '../lib/i18n'
 

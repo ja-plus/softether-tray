@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { Eye, EyeOff, Plus } from 'lucide-vue-next'
-import { Modal as AModal } from '@arco-design/web-vue'
-import '@arco-design/web-vue/es/modal/style/css.js'
+import { Eye, EyeOff, Plus } from '../lib/icons'
+import AppModal from './AppModal.vue'
 import SelectInput from './SelectInput.vue'
 import NumberInput from './NumberInput.vue'
 import InfoTip from './InfoTip.vue'
@@ -22,7 +21,7 @@ import { t } from '../lib/i18n'
 import { nameDialog } from '../lib/dialog'
 
 /**
- * 连接配置表单弹窗（Arco Modal 外壳）。
+ * 连接配置表单弹窗（AppModal 外壳）。
  *
  * 一般不在模板里挂它，走 lib/dialog.ts 的 openAccountDialog() 函数式调用；
  * 等关窗动画播完才由 close 带出"是否保存成功"，宿主据此卸载。
@@ -156,16 +155,15 @@ async function addNic() {
 </script>
 
 <template>
-  <AModal
+  <AppModal
     v-model:visible="visible"
     :title="title"
     :width="560"
     modal-class="account-dialog"
-    title-align="start"
     :mask-closable="false"
     :ok-text="saving ? t('common.saving') : t('common.save')"
     :cancel-text="t('common.cancel')"
-    :ok-button-props="{ disabled: !canSave || saving || loading }"
+    :ok-disabled="!canSave || saving || loading"
     :on-before-ok="save"
     @close="emit('close', saved)"
   >
@@ -257,7 +255,7 @@ async function addNic() {
       </div>
 
     </div>
-  </AModal>
+  </AppModal>
 </template>
 
 <style scoped>

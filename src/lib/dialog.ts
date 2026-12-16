@@ -1,7 +1,4 @@
 import { createVNode, render, type Component } from 'vue'
-import AccountDialog from '../components/AccountDialog.vue'
-import ConfirmDialog from '../components/ConfirmDialog.vue'
-import NameDialog from '../components/NameDialog.vue'
 
 /**
  * 弹窗的函数式调用入口。
@@ -12,7 +9,7 @@ import NameDialog from '../components/NameDialog.vue'
  *   const ok = await confirmDialog({ ... })
  *   const saved = await openAccountDialog(name)
  *
- * 弹窗本体保持独立组件（ConfirmDialog / AccountDialog，外壳都是 Arco Modal），
+ * 弹窗本体保持独立组件（ConfirmDialog / AccountDialog，外壳都是 AppModal），
  * 挂载和卸载由本模块代劳：组件在关窗动画播完后发 `close` 带上结果，
  * 这里才卸载并兑现 Promise——提前卸载会把退场动画掐掉。
  */
@@ -29,12 +26,14 @@ export interface ConfirmOptions {
 }
 
 /** 通用二次确认。点确认 → true；取消/点遮罩/ESC/关闭 → false */
-export function confirmDialog(options: ConfirmOptions): Promise<boolean> {
+export async function confirmDialog(options: ConfirmOptions): Promise<boolean> {
+  const { default: ConfirmDialog } = await import('../components/ConfirmDialog.vue')
   return mountDialog(ConfirmDialog, { ...options })
 }
 
 /** 账号表单弹窗（name=null 为新建）。保存成功 → true；取消 → false */
-export function openAccountDialog(name: string | null): Promise<boolean> {
+export async function openAccountDialog(name: string | null): Promise<boolean> {
+  const { default: AccountDialog } = await import('../components/AccountDialog.vue')
   return mountDialog(AccountDialog, { name })
 }
 
@@ -56,7 +55,8 @@ export interface NameDialogOptions {
  *
  * 成功关闭 → 提交的名字；取消/关闭 → null。
  */
-export function nameDialog(options: NameDialogOptions): Promise<string | null> {
+export async function nameDialog(options: NameDialogOptions): Promise<string | null> {
+  const { default: NameDialog } = await import('../components/NameDialog.vue')
   return mountDialog<string | null>(NameDialog, { ...options })
 }
 

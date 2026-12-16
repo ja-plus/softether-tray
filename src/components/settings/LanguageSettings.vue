@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { watch } from 'vue'
-import { Check } from 'lucide-vue-next'
+import { Check } from '../../lib/icons'
 import { applyLocale, t, type Locale } from '../../lib/i18n'
 import { useSettingsDraft } from '../../composables/useSettingsDraft'
 

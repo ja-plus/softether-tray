@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Modal as AModal } from '@arco-design/web-vue'
-import type { ButtonProps } from '@arco-design/web-vue/es/button'
-import '@arco-design/web-vue/es/modal/style/css.js'
+import { ref } from 'vue'
+import AppModal from './AppModal.vue'
 import { t } from '../lib/i18n'
 
 /**
- * 通用二次确认框（Arco Modal 外壳）。
+ * 通用二次确认框（AppModal 外壳）。
  *
  * 只做"确认/取消"这一件事：需要输入内容的场景用各自的表单弹窗。
  * 一般不在模板里挂它，走 lib/dialog.ts 的 confirmDialog() 函数式调用；
@@ -28,24 +26,19 @@ const emit = defineEmits<{ close: [result: boolean] }>()
 const visible = ref(true)
 const result = ref(false)
 
-/** 危险确认走红色主按钮，其余用默认主色 */
-const okButtonProps = computed<ButtonProps | undefined>(() =>
-  props.danger ? { status: 'danger' } : undefined,
-)
 </script>
 
 <template>
-  <AModal
+  <AppModal
     v-model:visible="visible"
     :title="title"
     :width="420"
-    title-align="start"
     :ok-text="confirmText ?? t('common.confirm')"
     :cancel-text="cancelText ?? t('common.cancel')"
-    :ok-button-props="okButtonProps"
+    :ok-danger="danger"
     @ok="result = true"
     @close="emit('close', result)"
   >
     <p class="muted">{{ body }}</p>
-  </AModal>
+  </AppModal>
 </template>

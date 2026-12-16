@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { listen } from '@tauri-apps/api/event'
 import {
   Activity,
@@ -13,14 +13,8 @@ import {
   Plug,
   Route,
   Settings as SettingsIcon,
-} from 'lucide-vue-next'
+} from './lib/icons'
 import OverviewTab from './components/OverviewTab.vue'
-import ProfilesTab from './components/ProfilesTab.vue'
-import DiagnosticsTab from './components/DiagnosticsTab.vue'
-import ClientTab from './components/ClientTab.vue'
-import NicTab from './components/NicTab.vue'
-import RoutesTab from './components/RoutesTab.vue'
-import SettingsTab from './components/SettingsTab.vue'
 import TitleBar from './components/TitleBar.vue'
 import ResizeEdges from './components/ResizeEdges.vue'
 import {
@@ -36,6 +30,14 @@ import { confirmDialog } from './lib/dialog'
 import { t } from './lib/i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
+
+// 除首屏「连接」页外，其余页签按需加载：启动时不必解析/初始化整组页面代码
+const ProfilesTab = defineAsyncComponent(() => import('./components/ProfilesTab.vue'))
+const DiagnosticsTab = defineAsyncComponent(() => import('./components/DiagnosticsTab.vue'))
+const ClientTab = defineAsyncComponent(() => import('./components/ClientTab.vue'))
+const NicTab = defineAsyncComponent(() => import('./components/NicTab.vue'))
+const RoutesTab = defineAsyncComponent(() => import('./components/RoutesTab.vue'))
+const SettingsTab = defineAsyncComponent(() => import('./components/SettingsTab.vue'))
 
 const tab = ref<'overview' | 'profiles' | 'diag' | 'client' | 'nic' | 'routes' | 'settings'>('overview')
 const ready = ref(false)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { Plus, X } from 'lucide-vue-next'
+import { Plus, X } from '../../lib/icons'
 import NumberInput from '../NumberInput.vue'
 import InfoTip from '../InfoTip.vue'
 import { t } from '../../lib/i18n'

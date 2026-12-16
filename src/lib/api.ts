@@ -1,9 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { ref } from 'vue'
-import { Message } from '@arco-design/web-vue'
-import '@arco-design/web-vue/es/message/style/css.js'
 import { applyLocale, t } from './i18n'
+import { showToast } from './toast'
 
 export interface AccountSummary {
   name: string
@@ -183,15 +182,7 @@ export const busy = ref<string | null>(null)
  */
 export const busyText = ref<string | null>(null)
 
-/** 轻提示走 Arco 的 Message。注意 duration 是毫秒（源码 setTimeout 直接用），
-    不是文档写的秒：错误停 7 秒、普通提示 3.2 秒，和原 toast 时长一致。 */
-export function showToast(text: string, error = false) {
-  if (error) {
-    Message.error({ content: text, duration: 7000 })
-  } else {
-    Message.success({ content: text, duration: 3200 })
-  }
-}
+export { showToast } from './toast'
 
 export async function loadOverview() {
   overview.value = await invoke<Overview>('get_overview')

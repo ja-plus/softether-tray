@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { Bell, Minimize2, Play, PlugZap, Rocket, Square } from 'lucide-vue-next'
+import { Bell, Minimize2, Play, PlugZap, Rocket, Square } from '../../lib/icons'
 import SelectInput, { type SelectOption } from '../SelectInput.vue'
 import { overview, showToast } from '../../lib/api'
 import { t } from '../../lib/i18n'

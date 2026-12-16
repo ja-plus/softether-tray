@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowRight, ArrowRightLeft, Loader2, Plus, RefreshCw, PlugZap, Power } from 'lucide-vue-next'
+import { ArrowRight, ArrowRightLeft, Loader2, Plus, RefreshCw, PlugZap, Power } from '../lib/icons'
 import DisconnectIcon from './DisconnectIcon.vue'
 import { confirmDialog } from '../lib/dialog'
 import SelectInput, { type SelectOption } from './SelectInput.vue'

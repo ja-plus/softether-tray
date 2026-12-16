@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
-import { Modal as AModal } from '@arco-design/web-vue'
-import '@arco-design/web-vue/es/modal/style/css.js'
+import AppModal from './AppModal.vue'
 import { t } from '../lib/i18n'
 
 /**
- * 单字段命名弹窗（Arco Modal 外壳）。
+ * 单字段命名弹窗（AppModal 外壳）。
  *
  * 「新建连接配置」和「虚拟网络适配器」页共用这一个：点创建按钮才弹出，
  * 输入名字并确认。真正干活的是调用方传进来的 onSubmit——它返回 false
@@ -53,15 +52,14 @@ async function confirm(): Promise<boolean> {
 </script>
 
 <template>
-  <AModal
+  <AppModal
     v-model:visible="visible"
     :title="title"
     :width="420"
-    title-align="start"
     :mask-closable="false"
     :ok-text="pending ? t('common.saving') : (confirmText ?? t('common.create'))"
     :cancel-text="t('common.cancel')"
-    :ok-button-props="{ disabled: !value.trim() || pending }"
+    :ok-disabled="!value.trim() || pending"
     :on-before-ok="confirm"
     @close="emit('close', submitted ? value.trim() : null)"
   >
@@ -70,5 +68,5 @@ async function confirm(): Promise<boolean> {
       <input ref="input" v-model="value" type="text" :placeholder="placeholder" />
     </div>
     <p v-if="hint" class="hint" style="margin: 8px 0 0">{{ hint }}</p>
-  </AModal>
+  </AppModal>
 </template>

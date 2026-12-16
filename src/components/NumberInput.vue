@@ -15,7 +15,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ChevronDown, ChevronUp } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp } from '../lib/icons'
 import { t } from '../lib/i18n'
 
 const props = withDefaults(

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { Activity, Play } from 'lucide-vue-next'
+import { Activity, Play } from '../lib/icons'
 import { formatBytes, overview, settings, showToast, type DiagResult } from '../lib/api'
 import NumberInput from './NumberInput.vue'
 import InfoTip from './InfoTip.vue'

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { Loader2, Power, Trash2 } from 'lucide-vue-next'
+import { Loader2, Power, Trash2 } from '../../lib/icons'
 import { confirmDialog, nameDialog } from '../../lib/dialog'
 import { DEFAULT_NIC_NAME, nextNicName, overview, refresh, showToast, type NicInfo } from '../../lib/api'
 import { t } from '../../lib/i18n'

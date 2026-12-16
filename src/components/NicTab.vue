@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Plus } from 'lucide-vue-next'
+import { Plus } from '../lib/icons'
 import NicSettings from './settings/NicSettings.vue'
 import InfoTip from './InfoTip.vue'
 import { overview } from '../lib/api'

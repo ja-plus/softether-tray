@@ -66,7 +66,6 @@
   --ghost-hover-fg: var(--text);
 
   --overlay-bg: rgba(31, 31, 31, 0.32);
-  --overlay-blur: none;
   --toast-radius: 8px;
   --focus-ring: var(--accent-soft);
 
@@ -154,7 +153,6 @@
   --ghost-hover-fg: var(--accent);
 
   --overlay-bg: rgba(28, 40, 62, 0.42);
-  --overlay-blur: blur(3px);
   --toast-radius: 10px;
   --focus-ring: var(--accent-soft);
 
@@ -240,7 +238,6 @@
   --ghost-hover-fg: var(--text);
 
   --overlay-bg: rgba(0, 0, 0, 0.28);
-  --overlay-blur: blur(4px);
   --toast-radius: 10px;
   --focus-ring: rgba(0, 122, 255, 0.32);
 
@@ -701,174 +698,300 @@ input:focus {
   border-bottom: var(--tab-indicator);
 }
 
-/* ── Arco 组件的皮肤适配 ────────────────────────────────────────────────
-   弹窗（Modal）、按钮、悬浮提示（Tooltip）、轻提示（Message）走 Arco，
-   但配色必须吃上面的皮肤 token：这里只写一份映射，三套皮肤的取值
-   由 data-style 切换自动跟上。 */
+/* ── 轻量 UI 组件（弹窗 / 悬浮提示 / 轻提示） ────────────────────────────
+   以前这三类走 Arco，为了不把整套组件库拖进包体，现在用本地的
+   AppModal / AppTooltip / toast 实现，配色继续吃上面的皮肤 token。 */
 
-.arco-modal {
+.ui-modal-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+/* 不加 backdrop-filter：WebKitGTK 里带模糊的遮罩做透明度动画/移除时会闪屏，
+   半透明纯色遮罩的观感差异很小，稳定性优先。 */
+.ui-modal-mask {
+  position: absolute;
+  inset: 0;
+  background: var(--overlay-bg);
+}
+
+.ui-modal-wrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 100px 16px 16px;
+  overflow: auto;
+  pointer-events: none;
+}
+
+.ui-modal {
+  position: relative;
+  pointer-events: auto;
+  display: inline-flex;
+  flex-direction: column;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
   background: var(--panel);
   border: 0.5px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow-dialog);
+  color: var(--text);
   font-family: var(--font);
+  font-size: 13px;
 }
 
-.arco-modal-mask {
-  background: var(--overlay-bg);
-  backdrop-filter: var(--overlay-blur);
+.ui-modal-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 12px;
+  border-bottom: 1px solid var(--line);
 }
 
-.arco-modal-header {
-  border-bottom-color: var(--line);
-}
-
-.arco-modal-title {
+.ui-modal-title {
   color: var(--text);
   font-family: var(--font);
   font-size: 14px;
   font-weight: 500;
 }
 
-.arco-modal-body {
-  color: var(--text);
-  font-family: var(--font);
-  font-size: 13px;
-}
-
-/* 表单弹窗：内容超高时只在 body 里滚动，头和底部的按钮始终可见。
-   弹窗最高撑满窗口（100% 减去 Arco Modal 默认的 100px 顶部偏移）。 */
-.arco-modal.account-dialog {
+.ui-modal-close {
+  flex: none;
   display: inline-flex;
-  flex-direction: column;
-  max-height: calc(100% - 100px);
-}
-
-.arco-modal.account-dialog .arco-modal-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-}
-
-.arco-modal-footer {
-  border-top-color: var(--line);
-}
-
-.arco-modal-close-btn {
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin: -4px -6px -4px 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-ctl);
+  background: transparent;
   color: var(--text-soft);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
-.arco-modal-close-btn:hover {
+.ui-modal-close:hover {
   background: var(--ghost-hover-bg);
   color: var(--text);
 }
 
-/* 按钮：外观对齐应用自己的 button.primary / button.ghost */
-.arco-btn {
-  border-radius: var(--radius-ctl);
+.ui-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 20px;
+  color: var(--text);
   font-family: var(--font);
   font-size: 13px;
 }
 
-.arco-btn-primary,
-.arco-btn-primary[type='button'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+.ui-modal-footer {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
 }
 
-.arco-btn-primary:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-  color: #fff;
-}
-
-.arco-btn-primary:active {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-  color: #fff;
-}
-
-/* 危险确认的确定按钮：会中断当前动作的操作都该是红的 */
-.arco-btn-primary.arco-btn-status-danger {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: #fff;
-}
-
-.arco-btn-primary.arco-btn-status-danger:hover {
-  background: var(--danger);
-  border-color: var(--danger);
-  filter: brightness(1.08);
-}
-
-.arco-btn-secondary {
+.ui-modal-btn {
+  height: 32px;
+  padding: 0 15px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-ctl);
   background: transparent;
-  border-color: var(--line-strong);
   color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
-.arco-btn-secondary:hover {
+.ui-modal-btn:hover {
   background: var(--ghost-hover-bg);
   border-color: var(--ghost-hover-border);
   color: var(--ghost-hover-fg);
 }
 
-.arco-btn-disabled,
-.arco-btn-disabled:hover {
-  opacity: 0.45;
-  cursor: default;
-}
-
-/* 禁用态只降透明度、不换底色（对齐应用里 button:disabled 的处理），
-   否则 Arco 会把按钮底色换成灰蓝 */
-.arco-btn-primary.arco-btn-disabled,
-.arco-btn-primary.arco-btn-disabled:hover {
+.ui-modal-btn.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
 }
 
-.arco-btn-primary.arco-btn-status-danger.arco-btn-disabled,
-.arco-btn-primary.arco-btn-status-danger.arco-btn-disabled:hover {
+.ui-modal-btn.primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #fff;
+}
+
+.ui-modal-btn.primary:active {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.ui-modal-btn.primary.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.ui-modal-btn.primary.danger:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  filter: brightness(1.08);
+}
+
+.ui-modal-btn:disabled,
+.ui-modal-btn:disabled:hover {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ui-modal-btn.primary:disabled,
+.ui-modal-btn.primary:disabled:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.ui-modal-btn.primary.danger:disabled,
+.ui-modal-btn.primary.danger:disabled:hover {
   background: var(--danger);
   border-color: var(--danger);
 }
 
-.arco-btn-secondary.arco-btn-disabled,
-.arco-btn-secondary.arco-btn-disabled:hover {
-  background: transparent;
-  border-color: var(--line-strong);
-  color: var(--text);
+/* 悬浮提示：深底浅字，跟皮肤的文字色走 */
+.ui-tooltip-host {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
 }
 
-/* 悬浮提示：深底浅字，跟皮肤的文字色走 */
-.arco-tooltip-content {
+.ui-tooltip {
+  position: fixed;
+  z-index: 1100;
+  max-width: 360px;
+  padding: 6px 10px;
+  border-radius: var(--radius-ctl);
   background: var(--text);
   color: var(--panel);
-  border-radius: var(--radius-ctl);
   font-family: var(--font);
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+  word-break: break-word;
 }
 
 /* 轻提示（toast） */
-.arco-message {
-  background: var(--panel);
-  border-color: var(--line);
-  border-radius: var(--toast-radius);
-  box-shadow: var(--shadow-pop);
-  font-family: var(--font);
+.ui-toast-container {
+  position: fixed;
+  top: 40px;
+  left: 50%;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  width: max-content;
+  max-width: calc(100vw - 32px);
 }
 
-.arco-message .arco-message-content {
+.ui-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 0.5px solid var(--line);
+  border-radius: var(--toast-radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
   color: var(--text);
   font-family: var(--font);
   font-size: 13px;
+  max-width: 100%;
+  animation: ui-toast-in 0.18s ease-out;
 }
 
-.arco-message-success .arco-message-icon {
+/* 离场用独立关键帧 + forwards：不依赖 transition，避免 WebKit 下动画结束时
+   样式回弹造成闪一下；节点在动画播完后才移除。 */
+.ui-toast.leaving {
+  animation: ui-toast-out 0.16s ease-in forwards;
+}
+
+.ui-toast-content {
+  min-width: 0;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.ui-toast-icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.ui-toast-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin: -4px -6px -4px 2px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.ui-toast-close:hover {
+  background: var(--ghost-hover-bg);
+  color: var(--text);
+}
+
+.ui-toast.success .ui-toast-icon {
   color: var(--ok);
 }
 
-.arco-message-error .arco-message-icon {
+.ui-toast.error .ui-toast-icon {
   color: var(--danger);
+}
+
+@keyframes ui-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ui-toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }

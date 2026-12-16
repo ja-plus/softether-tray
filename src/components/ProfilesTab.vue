@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { Pencil, PlugZap, Plus, Power, RefreshCw, Trash2 } from 'lucide-vue-next'
-import { Tooltip as ATooltip } from '@arco-design/web-vue'
-import '@arco-design/web-vue/es/tooltip/style/css.js'
+import { Pencil, PlugZap, Plus, Power, RefreshCw, Trash2 } from '../lib/icons'
+import AppTooltip from './AppTooltip.vue'
 import DisconnectIcon from './DisconnectIcon.vue'
 import InfoTip from './InfoTip.vue'
 import { confirmDialog, openAccountDialog } from '../lib/dialog'
@@ -270,7 +269,7 @@ onMounted(() => {
       <header class="group-head">
         <span class="strong">{{ group.label }}</span>
         <!-- 路径即「打开目录」入口：悬浮看全文（长路径会被省略号截断），点击打开 -->
-        <ATooltip v-if="group.dir" position="bottom">
+        <AppTooltip v-if="group.dir" position="bottom">
           <template #content>
             <div class="mono">{{ group.dir }}</div>
             <div class="dir-tip-hint">{{ t('profiles.openDir') }}</div>
@@ -285,7 +284,7 @@ onMounted(() => {
           >
             {{ group.dir }}
           </span>
-        </ATooltip>
+        </AppTooltip>
         <span v-else class="mono hint group-dir">{{ t('common.notFound') }}</span>
         <span class="badge" :class="group.current ? 'ok' : 'off'">
           {{ group.current ? t('profiles.currentClient') : t('profiles.otherClient') }}
@@ -501,6 +500,17 @@ onMounted(() => {
 /* 路径尽量铺满标题与徽标之间的空位，放不下才截断。
    flex-basis: 0 让它退出换行判定——nowrap 的长路径按内容宽度参与折行时
    会被整条挤到第二行；max-content 又把点击区收回文字本身。 */
+.group-head > .ui-tooltip-host {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+}
+
+.group-head > .ui-tooltip-host .group-dir {
+  flex: 1 1 auto;
+  max-width: 100%;
+}
+
 .group-dir {
   overflow: hidden;
   text-overflow: ellipsis;

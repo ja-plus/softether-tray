@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { RefreshCw, RotateCcw } from 'lucide-vue-next'
+import { RefreshCw, RotateCcw } from '../lib/icons'
 import { loadSettings, settings } from '../lib/api'
 import { t } from '../lib/i18n'
 import { createSettingsDraft, provideSettingsDraft } from '../composables/useSettingsDraft'

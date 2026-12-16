@@ -17,7 +17,7 @@ export interface SelectOption<T> {
 
 <script setup lang="ts" generic="T">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { Check, ChevronDown } from 'lucide-vue-next'
+import { Check, ChevronDown } from '../lib/icons'
 import { t } from '../lib/i18n'
 
 const props = defineProps<{
@@ -57,7 +57,7 @@ function selectedIndex(): number {
 }
 
 /**
- * 弹层挂在 body 上，所以层级得自己算：Arco 弹窗的内联 z-index（1001 起）
+ * 弹层挂在 body 上，所以层级得自己算：弹窗根节点 z-index 为 1000，
  * 远高于写死的 60，不抬上去的话下拉会藏在遮罩后面、看起来像"点了没反应"。
  */
 function popZIndex(): number {

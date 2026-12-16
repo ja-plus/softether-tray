@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { Check, ShieldCheck, TriangleAlert } from 'lucide-vue-next'
+import { Check, ShieldCheck, TriangleAlert } from '../../lib/icons'
 import { confirmDialog } from '../../lib/dialog'
 import SelectInput, { type SelectOption } from '../SelectInput.vue'
 import {
