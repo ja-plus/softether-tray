@@ -49,14 +49,14 @@ Reading status uses the current user's `vpncmd`. Changing routes, starting the s
 This project was developed with assistance from AI tools.
 
 ```bash
-npm install
-npm run tauri dev
+pnpm install
+pnpm tauri dev
 ```
 
 Build the installer:
 
 ```bash
-npm run tauri build
+pnpm tauri build
 ```
 
 The artifacts are under `src-tauri/target/release/bundle/deb/` and `src-tauri/target/release/bundle/rpm/`.

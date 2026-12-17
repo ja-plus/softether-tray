@@ -47,11 +47,14 @@ jobs:
         with:
           ref: ${{ steps.target.outputs.tag }}
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
 
       - name: Verify versions match the tag
         env:
@@ -96,10 +99,10 @@ jobs:
             rpm
 
       - name: Install frontend dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Build packages
-        run: npm run tauri build -- --bundles deb,rpm
+        run: pnpm tauri build -- --bundles deb,rpm
 
       - name: Normalize package filenames
         id: package

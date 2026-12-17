@@ -354,8 +354,8 @@ fn fallback_page_url() -> tauri::Url {
             "The frontend dev server (localhost:1420) is not running, so the interface could not load.",
         ),
         howto = tr(
-            "请在项目目录运行 <code>npm run tauri dev</code>（或先运行 <code>npm run dev</code>），然后重新打开应用。",
-            "Run <code>npm run tauri dev</code> (or <code>npm run dev</code> first) in the project directory, then reopen the app.",
+            "请在项目目录运行 <code>pnpm tauri dev</code>（或先运行 <code>pnpm dev</code>），然后重新打开应用。",
+            "Run <code>pnpm tauri dev</code> (or <code>pnpm dev</code> first) in the project directory, then reopen the app.",
         ),
         hint = tr(
             "窗口已改用系统标题栏，可正常拖动与关闭。",

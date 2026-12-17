@@ -49,14 +49,14 @@ vpn-tracy
 本项目在开发过程中使用了 AI 工具协助完成。
 
 ```bash
-npm install
-npm run tauri dev
+pnpm install
+pnpm tauri dev
 ```
 
 构建安装包：
 
 ```bash
-npm run tauri build
+pnpm tauri build
 ```
 
 产物在 `src-tauri/target/release/bundle/deb/` 和 `src-tauri/target/release/bundle/rpm/`。
