@@ -321,7 +321,22 @@ function schedulePoll() {
 function onVisibilityChange() {
   schedulePoll()
   // 切回前台立刻补一次，别让用户对着 10 秒前的数据发呆
-  if (!document.hidden) tick()
+  if (!document.hidden) {
+    tick()
+  } else {
+    // 藏起来以后采不到 2 秒粒度的点：10 秒攒出来的曲线是假的，
+    // 留着还会让回来第一眼看到一段被"拉长"的尖刺。清掉，回来重新攒。
+    rates.value = []
+    previous = null
+  }
+  // 时长文本每秒重算一次；没人看的时候那个 interval 只是每秒白醒一次渲染
+  window.clearInterval(clockTimer)
+  clockTimer = document.hidden
+    ? undefined
+    : window.setInterval(() => {
+        if (snapshot.value) now.value = Date.now()
+      }, 1000)
+  if (!document.hidden && snapshot.value) now.value = Date.now()
 }
 
 onMounted(() => {

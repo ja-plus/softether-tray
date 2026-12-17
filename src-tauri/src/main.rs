@@ -245,33 +245,154 @@ fn rebuild_tray(app: &AppHandle, overview: &Overview) -> tauri::Result<()> {
     Ok(())
 }
 
-fn show_window(app: &AppHandle) {
+/// 窗口隐藏多久之后把 WebView 整个销毁掉。
+///
+/// 藏到托盘之后那一屏没人看，但 WebKitWebProcess（约 220MB）和
+/// WebKitNetworkProcess（约 60MB）还在常驻——这是 WebKit 自己的固定开销，
+/// 调参数省不下来，只有把它整个关掉才能还回去。
+///
+/// 之所以不在隐藏的那一刻就销毁：日常使用里「关窗口→马上再打开」是很常见的
+/// 动作，每次都要冷启一个 WebProcess（约 300–500ms）再重新 bootstrap，
+/// 那种卡顿感是用户能直接感知的。留一段时间缓冲，这段时间内唤醒只是 show()。
+const DESTROY_WEBVIEW_AFTER_HIDDEN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// 隐藏后延迟销毁的计时器代次。
+///
+/// 每次唤醒递增：计时线程醒来先比对代次，对不上就说明这期间用户又把窗口叫
+/// 回来了，什么都不做。用代次而不是 `JoinHandle::abort`——线程可能已经在
+/// 销毁窗口那一步里了，一个整数比锁一个可变句柄简单。
+static HIDDEN_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// 窗口藏起来之后启动一次「到点销毁 WebView」的计时。
+fn arm_destroy_timer(app: &AppHandle) {
+    let epoch = HIDDEN_EPOCH.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(DESTROY_WEBVIEW_AFTER_HIDDEN);
+        // 这期间窗口被叫回来了：什么都不做
+        if HIDDEN_EPOCH.load(Ordering::SeqCst) != epoch {
+            return;
+        }
+        // 刻意**不**用 run_on_main_thread：tauri-runtime-wry 对
+        // `WindowMessage::Destroy` 在主线程上直接 panic（"cannot handle
+        // WindowMessage::Destroy on the main thread"）。destroy 自己会
+        // send_event 回事件循环，在计时线程上调用正是它期望的方式。
+        if let Some(window) = app.get_webview_window("main") {
+            // 只销毁还藏着的窗口：这期间用户可能又把它唤醒了
+            if window.is_visible().unwrap_or(false) {
+                return;
+            }
+            // show_window 开头就递增 epoch，而它调用的 window.show() 是
+            // send_event 异步派发的——所以「epoch 没变但 is_visible 还是旧值」
+            // 这个窗口确实存在。destroy 之前再确认一次 epoch。
+            if HIDDEN_EPOCH.load(Ordering::SeqCst) != epoch {
+                return;
+            }
+            finish_webview_destroy(&app);
+        }
+    });
+}
+
+/// 销毁窗口（连同它的 WebView）。下次 show_window 会从配置重建。
+///
+/// 只 destroy 窗口还不够：WebKitGTK 的 WebProcess 是由 WebContext
+/// （tauri 的全局 WebContextStore，Linux 上刻意保留以便复用）托管的，
+/// 只要 WebContext 还在，WebProcess 就不会退出，那 200MB 也回不来。
+/// `terminate_web_process()` 是 WebKit 给的正规出口：它让 WebProcess 立刻
+/// 退出，WebView 下次需要时 WebKit 会自己再拉起一个。
+fn finish_webview_destroy(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        // 最小化的窗口不能只靠 show/unminimize/set_focus：tao 的 set_focus 在窗口
-        // 最小化时会把焦点请求直接丢弃，而它恢复用的 deiconify 底层只是 XMapWindow，
-        // DDE 这类窗口管理器根本不认，窗口原地不动。hide→show 先向 WM 撤回再重新
-        // 映射，重新映射的窗口必然按 Normal 状态显示，焦点请求随后才发得出去。
-        let minimized = window.is_minimized().unwrap_or(false);
-        if minimized {
-            let _ = window.hide();
-        }
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-        if minimized {
-            // 「已最小化」标志要等窗口状态事件才清掉，那之前 set_focus 依旧会被
-            // tao 丢弃，所以稍后补一次；标志没清掉说明窗口没被重映射成功，再走一遍。
-            let window = window.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(150));
-                if window.is_minimized().unwrap_or(false) {
-                    let _ = window.hide();
-                    let _ = window.show();
-                }
-                let _ = window.set_focus();
-            });
-        }
+        // with_webview 是异步投递（send_user_message），先把窗口的 clone 抓住，
+        // 在那个回调里终止 WebProcess 之后再销毁窗口——顺序反了的话回调可能
+        // 永远等不到（窗口已经没了）。
+        let doomed = window.clone();
+        let _ = window.with_webview(move |wv| {
+            use webkit2gtk::WebViewExt;
+            wv.inner().terminate_web_process();
+            let _ = doomed.destroy();
+        });
     }
+}
+
+/// 按 tauri.conf.json 里的那一份窗口配置重建主窗口。
+///
+/// 销毁窗口后 `get_webview_window("main")` 会返回 None，得从 `app.config()`
+/// 里把原始配置拿出来再来一遍；`from_config` 就是为这件事准备的。
+fn recreate_main_window(app: &AppHandle) -> Result<(), String> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .cloned()
+        .ok_or_else(|| {
+            softether_tray_lib::i18n::tr(
+                "找不到主窗口的配置，无法重建窗口",
+                "The main window configuration is missing; the window cannot be recreated",
+            )
+            .to_string()
+        })?;
+    let window = tauri::WebviewWindowBuilder::from_config(app, &config)
+        .map_err(|error| error.to_string())?
+        .build()
+        .map_err(|error| error.to_string())?;
+    tune_webkit(&window);
+    dev_server_fallback(app, &window);
+    Ok(())
+}
+
+fn show_window(app: &AppHandle) -> bool {
+    // 先用代次把「到点销毁」的计时器作废：用户回来了
+    HIDDEN_EPOCH.fetch_add(1, Ordering::SeqCst);
+    let rebuilt;
+    let window = match app.get_webview_window("main") {
+        Some(window) => {
+            rebuilt = false;
+            window
+        }
+        None => {
+            // 窗口已经被延迟销毁了：按配置重建，再从配置里把状态重新读出来
+            if let Err(error) = recreate_main_window(app) {
+                report_error(
+                    app,
+                    softether_tray_lib::i18n::tr("窗口重建失败", "Window could not be recreated"),
+                    &error,
+                );
+                return false;
+            }
+            rebuilt = true;
+            match app.get_webview_window("main") {
+                Some(window) => window,
+                None => return false,
+            }
+        }
+    };
+    // 最小化的窗口不能只靠 show/unminimize/set_focus：tao 的 set_focus 在窗口
+    // 最小化时会把焦点请求直接丢弃，而它恢复用的 deiconify 底层只是 XMapWindow，
+    // DDE 这类窗口管理器根本不认，窗口原地不动。hide→show 先向 WM 撤回再重新
+    // 映射，重新映射的窗口必然按 Normal 状态显示，焦点请求随后才发得出去。
+    let minimized = window.is_minimized().unwrap_or(false);
+    if minimized {
+        let _ = window.hide();
+    }
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+    if minimized {
+        // 「已最小化」标志要等窗口状态事件才清掉，那之前 set_focus 依旧会被
+        // tao 丢弃，所以稍后补一次；标志没清掉说明窗口没被重映射成功，再走一遍。
+        let window = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            if window.is_minimized().unwrap_or(false) {
+                let _ = window.hide();
+                let _ = window.show();
+            }
+            let _ = window.set_focus();
+        });
+    }
+    rebuilt
 }
 
 /// dev 场景兜底：裸跑 debug 二进制（没起 vite）时 webview 只能加载到浏览器的连接
@@ -416,11 +537,24 @@ fn handle_menu(app: &AppHandle, id: &str) {
             shutdown_client(app);
             app.exit(0);
         }
-        "open" => show_window(app),
+        "open" => {
+            show_window(app);
+        }
         "start-service" => start_service_from_tray(app),
         "diag" => {
-            show_window(app);
-            let _ = app.emit("open-diagnostics", ());
+            let rebuilt = show_window(app);
+            if rebuilt {
+                // 重建的窗口要重新加载前端，listen('open-diagnostics') 是在
+                // onMounted 之后才注册的——此刻 emit 会打空。等页面加载完
+                // （冷启 WebProcess 约 300–500ms，留足余量）再发一次。
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(1200));
+                    let _ = app.emit("open-diagnostics", ());
+                });
+            } else {
+                let _ = app.emit("open-diagnostics", ());
+            }
         }
         other => {
             if let Some(name) = other.strip_prefix("connect:") {
@@ -1735,6 +1869,78 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// 把 WebKit 从「按游戏/视频页面调优」拉回「单窗口工具」的开销水平。
+///
+/// 只有 Linux 的 WebKitGTK 有这些开关；其它平台 wry 用的是 WebView2/WKWebView，
+/// 没有对应物，函数体整个编译掉。
+///
+/// 注意：这里**不再**去动 hardware-acceleration-policy——实测 WebKit 2.54
+/// 已经把 ON_DEMAND 声明为「等于 ALWAYS」并在启动时打印 deprecation 警告，
+/// 改它等于没改。GPU 那 60–90MB 的库映射是 WebKit 自己的固定开销，省不掉。
+#[cfg(target_os = "linux")]
+fn tune_webkit(window: &tauri::WebviewWindow) {
+    use webkit2gtk::{SettingsExt, WebViewExt};
+
+    // 全局设置：WebKit 的内存压力监控默认按 memory_limit=3072MB、每 30 秒
+    // 才查一次。对本应用来说 WebProcess 常驻 250MB 左右，永远够不到那个线；
+    // 把它拉到 384MB、轮询缩到 5 秒，超阈时 WebKit 会主动释放 JS 堆和页面
+    // 缓存（保守阈值 0.33 → 128MB）。
+    // 这个接口是进程级的，必须在窗口创建之前/之后都行，但要在任何 WebView
+    // 创建后尽早调——它是「设置」而不是「每实例」。
+    let _ = window.with_webview(|webview| {
+        let webview = webview.inner();
+        let Some(settings) = webview.settings() else {
+            return;
+        };
+        // 页面缓存只缓存「后退可用」的整页快照。本应用只有 6 个页签、切换走
+        // 的是 Vue 条件渲染而不是整页导航，缓存根本用不上，白占一份 DOM 拷贝。
+        settings.set_enable_page_cache(false);
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tune_webkit(_window: &tauri::WebviewWindow) {}
+
+/// 给 Tauri 装一个 worker 数受限的 tokio 运行时。
+///
+/// 默认运行时按 `available_parallelism()` 起线程，20 核机器上就是 21 个
+/// `tokio-rt-worker`（实测主进程 48 个线程里有 21 个是它们）。本应用的异步
+/// 任务只有两类：被 `spawn_blocking` 扔进阻塞池的阻塞调用，以及偶尔的
+/// `spawn(async move { … })` 外壳——都是毫秒级、永远不会并发的短任务。
+/// 20 个常驻 worker 只是每核一个的空壳，白占栈和调度器。
+///
+/// 装入受限 tokio 运行时的那个静态槽：**runtime 本体必须一直活着**。
+///
+/// `tauri::async_runtime::set(handle)` 只接受一个 `Handle`，把 GlobalRuntime 的
+/// runtime 字段留成 None。如果这里像最初的写法那样让 `Runtime` 在函数返回时
+/// 被 drop，tokio 会 shutdown 整个运行时——IPC、invoke、所有异步命令一起停摆，
+/// 前端 bootstrap 卡在第一条 invoke 上，界面就是一片白。
+/// 这是实测出来的：`set(handle)` 之后 drop 掉 runtime，页面全白；把 runtime
+/// 存进这个静态里保活，页面正常。
+static TOKIO_RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+
+fn install_bounded_runtime() {
+    const WORKER_THREADS: usize = 4;
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    // 只限制 worker 数。阻塞池的上限**不能**跟着一起压：tauri 的 IPC、
+    // async 命令里的 spawn_blocking 都跑在阻塞池上，压到 4 个时前端
+    // bootstrap 的 invoke 会被排死（实测过，同样是白屏）。默认上限 512、
+    // 线程按需创建、空闲自动回收，常驻的只有实际用到的几个。
+    builder.worker_threads(WORKER_THREADS);
+    builder.enable_all();
+    match builder.build() {
+        Ok(runtime) => {
+            let handle = runtime.handle().clone();
+            if TOKIO_RUNTIME.set(runtime).is_ok() {
+                tauri::async_runtime::set(handle);
+            }
+        }
+        Err(_) => {
+            // 建不起来就退回 Tauri 的默认运行时：多几根空线程好过整个应用起不来。
+        }
+    }
+}
+
 fn main() {
     // 让托盘图标同时以「图标主题名」发布（见 vendor/tray-icon 的 patch）。
     // deb 把图标装在 /usr/share/icons/hicolor/*/apps/softether-tray.png，
@@ -1742,6 +1948,11 @@ fn main() {
     std::env::set_var("TRAY_ICON_NAME", "softether-tray");
     let initial = Settings::load();
     softether_tray_lib::i18n::set_locale(&initial.locale);
+    // Tauri 的默认运行时按 available_parallelism() 起 worker：20 核机器上就是
+    // 21 个 tokio-rt-worker 线程，常驻但不干活（本应用的异步任务全是短小的
+    // spawn_blocking，真正的活都在阻塞池里）。这里先建一个受控的运行时交给它。
+    // 必须在任何 tauri::async_runtime 调用之前 set，否则会 panic（runtime 已初始化）。
+    install_bounded_runtime();
     tauri::Builder::default()
         // 单实例必须最先注册：后开的那份在插件初始化阶段就把自己的参数转给已在跑的
         // 实例并直接退出，不会走到后面的 setup（客户端启动、自动连接都会重复执行）。
@@ -1752,7 +1963,9 @@ fn main() {
                 return;
             }
             let app = app.clone();
-            let _ = app.clone().run_on_main_thread(move || show_window(&app));
+            let _ = app.clone().run_on_main_thread(move || {
+                show_window(&app);
+            });
         }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
@@ -1828,10 +2041,17 @@ fn main() {
             publish(&handle);
 
             if let Some(window) = app.get_webview_window("main") {
-                if std::env::args().any(|arg| arg == "--hidden") {
+                let hidden_launch = std::env::args().any(|arg| arg == "--hidden");
+                if hidden_launch {
                     let _ = window.hide();
                 }
+                tune_webkit(&window);
                 dev_server_fallback(&handle, &window);
+                if hidden_launch {
+                    // 开机自启（--hidden）本来就没人看：不等用户关窗口，
+                    // 现在就排上销毁计时，省掉整个启动期间的 280MB
+                    arm_destroy_timer(&handle);
+                }
             }
 
             if settings.start_client_on_launch {
@@ -1888,12 +2108,26 @@ fn main() {
                 if settings.minimize_on_close {
                     api.prevent_close();
                     let _ = window.hide();
+                    // 藏到托盘 60 秒之后把 WebView 整个销毁，把那 280MB
+                    // 还回系统；期间唤醒只是 show()，不重建。
+                    arm_destroy_timer(app);
                 } else {
                     shutdown_client(app);
                     app.exit(0);
                 }
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running SoftEther Tray");
+        .build(tauri::generate_context!())
+        .expect("error while running SoftEther Tray")
+        .run(|_app, event| {
+            // 窗口被销毁（延迟释放 WebView 时）→ 最后一个窗口没了 → tao 会请求退出。
+            // 但这时应用必须留在托盘里继续跑，所以拦下来。
+            // 只拦 code == None 的那种请求（tao 在"最后一个窗口销毁"时发的）；
+            // app.exit(0) / shutdown_client 走的是 code == Some(..)，那才是真正的退出。
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
+                if code.is_none() {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

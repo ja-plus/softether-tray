@@ -34,6 +34,17 @@ regex = "1"
 chrono = { version = "0.4", features = ["clock"] }
 libc = "0.2"
 notify-rust = "4"
+# 直接依赖 tokio 只为一件事：在 main 里先建一个 worker 数受限的运行时交给 Tauri。
+# Tauri 的默认运行时按 available_parallelism() 起线程，20 核机器上要起 21 个
+# worker，而本应用全是短小的阻塞任务（vpncmd、ip、pgrep），4 个就够了。
+# 空 feature 列表与 Tauri 自己启用的那套做并集，不会改变它需要的功能。
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+# 只为一件事在 setup 里直接调 WebKit 的设置（页面缓存、以及延迟销毁时
+# terminate_web_process 那个出口）。tauri 自己已经启用了 webkit2gtk 的
+# v2_40 feature，这里的 feature 是并集，不会改变 tauri 需要的部分；版本
+# 必须与 tauri 用的那份一致，否则会出现同一 crate 的两个版本、类型对不上。
+webkit2gtk = { version = "2", features = ["v2_40"] }
 
 # Linux 上 tray-icon 默认走 libappindicator 后端，它只把菜单挂成 dbusmenu、
 # 从不实现 StatusNotifierItem 的 Activate。结果是 DDE/KDE 里左键点托盘图标
