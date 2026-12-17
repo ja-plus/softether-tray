@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-17
+
+### Changed
+
+- The web view is now released about a minute after the window is hidden to the tray: the WebKit web process (roughly 240 MB on this machine) is terminated with `webkit_web_view_terminate_web_process()` and the window itself is destroyed with its web view. Opening the window again recreates it from the window configuration, so the page is loaded from scratch (the dev server in development, the embedded assets in release). Opening it again within that minute just shows the existing window.
+- The tokio runtime is now limited to 4 worker threads instead of one per CPU core (21 on a 20-core machine). The blocking pool keeps its default limit; capping that too stalled every IPC call and left the window blank.
+
+### Fixed
+
+- While the window is hidden, the update clock no longer ticks every second and the traffic history is discarded instead of accumulating samples a 10-second poll cannot produce.
+
 ## [0.5.2] - 2026-11-12
 
 ### Changed

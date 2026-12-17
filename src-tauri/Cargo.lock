@@ -3354,7 +3354,7 @@ dependencies = [
 
 [[package]]
 name = "softether-tray"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "chrono",
  "libc",
