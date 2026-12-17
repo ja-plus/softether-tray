@@ -102,7 +102,10 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build packages
-        run: pnpm tauri build -- --bundles deb,rpm
+        # pnpm passes everything after `--` to the script verbatim, so a `--`
+        # here would reach the CLI as a literal argument and end up on cargo
+        # (`unexpected argument --bundles`). npm needed the `--`; pnpm must not.
+        run: pnpm tauri build --bundles deb,rpm
 
       - name: Normalize package filenames
         id: package
