@@ -2,11 +2,8 @@
 
 use cpui::{Bitmap, Color, Theme};
 
-// Use the canonical 512px artwork everywhere. The smaller legacy assets were
-// generated from a different placeholder and some desktop environments kept
-// selecting that cached image for the application window.
-const ICON_PNG: &[u8] = include_bytes!("../../icons/icon.png");
-const WINDOW_ICON_PNG: &[u8] = include_bytes!("../../icons/icon.png");
+const ICON_PNG: &[u8] = include_bytes!("../../icons/32x32.png");
+const WINDOW_ICON_PNG: &[u8] = include_bytes!("../../icons/128x128.png");
 
 pub fn icon_bitmap() -> Bitmap {
     Bitmap::from_png(ICON_PNG).unwrap_or_else(|_| fallback_icon())
