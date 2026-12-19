@@ -9,7 +9,7 @@ mod profiles;
 mod routes;
 mod settings;
 
-use cpui::{Color, IconName, Style, Tone, Ui};
+use cpui::{Color, CursorIcon, IconName, Style, Tone, Ui};
 
 use crate::desktop::ops;
 use softether_tray_lib::client_dir::ClientSource;
@@ -193,14 +193,29 @@ impl TrayApp {
                 .text_sm()
                 .muted()
                 .truncate();
-            if ui
-                .button(t("app.quit"))
-                .ghost()
-                .small()
-                .icon(IconName::LogOut)
-                .w_fill()
-                .clicked()
-            {
+            let quit_hover = theme_now.foreground.alpha(0.08);
+            let (_, quit_response) = ui
+                .container(
+                    Style::row()
+                        .w_fill()
+                        .items_center()
+                        .gap(8)
+                        .px(10)
+                        .py(8)
+                        .rounded(theme_now.radius)
+                        .bg(Color::hex(0).alpha(0.0)),
+                )
+                .hover(move |style| style.bg(quit_hover))
+                .children_with_response(|ui| {
+                    ui.icon(IconName::LogOut)
+                        .size(15)
+                        .text_color(theme_now.foreground);
+                    ui.text(t("app.quit")).text_color(theme_now.foreground);
+                });
+            if quit_response.hovered() {
+                ui.set_cursor(CursorIcon::Pointer);
+            }
+            if quit_response.clicked() {
                 quit_clicked = true;
             }
         });
