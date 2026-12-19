@@ -19,6 +19,10 @@ impl TrayApp {
         let mut switch_other = false;
         let mut go_profiles = false;
         let mut action: Option<ActionChoice> = None;
+        let busy = self.busy.as_deref();
+        let changing_connection = busy.is_some_and(|key| {
+            key.starts_with("connect:") || key.starts_with("disconnect:")
+        });
 
         widgets::page_header(ui, t("overview.title"), |ui| {
             let loading = self.refreshing;
@@ -36,13 +40,13 @@ impl TrayApp {
             }
         });
 
-        if let Some(text) = self.busy_text.clone() {
+        if let Some(text) = self.busy_text.as_deref().filter(|_| !changing_connection) {
             widgets::muted_panel(ui).children(|ui| {
                 ui.row().w_fill().items_center().gap(8).children(|ui| {
                     ui.spinner().size(14);
                     ui.text(text);
                     ui.spacer();
-                    if self.busy.as_deref() == Some("service") {
+                    if busy == Some("service") {
                         ui.text(t("overview.busyHint")).text_sm().muted();
                     }
                 });
@@ -212,10 +216,7 @@ impl TrayApp {
                         }
                     })
                     .children_with_response(|ui| {
-                        if self.busy.is_some()
-                            && (self.busy.as_deref().unwrap_or("").starts_with("connect:")
-                                || self.busy.as_deref().unwrap_or("").starts_with("disconnect:"))
-                        {
+                        if changing_connection {
                             ui.spinner().size(24);
                         } else {
                             ui.icon(icon).size(28).text_color(fg);
