@@ -1,31 +1,23 @@
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::OnceLock;
 
-/// SoftEther 的 vpncmd 输出是「表格 | 键 | 值」，解析成 Map 更稳。
-fn parse_table(output: &str) -> Vec<(String, String)> {
-    let mut rows = Vec::new();
-    for line in output.lines() {
+/// 按原顺序借用 vpncmd 表格的字段，多条记录可直接逐行解析。
+fn table_rows(output: &str) -> impl Iterator<Item = (&str, &str)> {
+    output.lines().filter_map(|line| {
         let line = line.trim();
-        if line.is_empty() || line.starts_with("项目") || line.starts_with("---") || line.starts_with("VPN Client>") {
-            continue;
+        if line.starts_with("项目") || line.starts_with("---") || line.starts_with("VPN Client>") {
+            return None;
         }
-        if !line.contains('|') {
-            continue;
-        }
-        let mut parts = line.splitn(2, '|');
-        let key = parts.next().unwrap_or("").trim().to_string();
-        let value = parts.next().unwrap_or("").trim().to_string();
-        if key.is_empty() || key.starts_with('-') || key.starts_with('+') {
-            continue;
-        }
-        rows.push((key, value));
-    }
-    rows
+        let (key, value) = line.split_once('|')?;
+        let key = key.trim();
+        (!key.is_empty() && !key.starts_with(['-', '+'])).then(|| (key, value.trim()))
+    })
 }
 
-pub fn table_value(rows: &[(String, String)], key: &str) -> Option<String> {
-    rows.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+fn table_value<'a>(rows: &[(&str, &'a str)], key: &str) -> Option<&'a str> {
+    rows.iter().find(|(k, _)| *k == key).map(|&(_, value)| value)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,10 +33,10 @@ pub struct AccountSummary {
 
 pub fn parse_account_list(output: &str) -> Vec<AccountSummary> {
     let mut accounts: Vec<AccountSummary> = Vec::new();
-    for (key, value) in parse_table(output) {
+    for (key, value) in table_rows(output) {
         if key == "VPN 连接设置名称" {
             accounts.push(AccountSummary {
-                name: value,
+                name: value.to_owned(),
                 status: String::new(),
                 host: String::new(),
                 port: None,
@@ -54,20 +46,20 @@ pub fn parse_account_list(output: &str) -> Vec<AccountSummary> {
             continue;
         }
         let Some(current) = accounts.last_mut() else { continue };
-        match key.as_str() {
-            "状态" => current.status = value,
+        match key {
+            "状态" => current.status = value.to_owned(),
             "VPN Server 主机名(地址)" => {
                 // "hzvpn.tracyenergy.cn:12443 (直接的 TCP/IP 连接)"
-                let hostport = value.split_whitespace().next().unwrap_or("").to_string();
+                let hostport = value.split_whitespace().next().unwrap_or_default();
                 let (host, port) = match hostport.rsplit_once(':') {
-                    Some((h, p)) => (h.to_string(), p.parse::<u16>().ok()),
+                    Some((h, p)) => (h, p.parse::<u16>().ok()),
                     None => (hostport, None),
                 };
-                current.host = host;
+                current.host = host.to_owned();
                 current.port = port;
             }
-            "虚拟 HUB 名称" => current.hub = value,
-            "虚拟网络适配器名" => current.nic = value,
+            "虚拟 HUB 名称" => current.hub = value.to_owned(),
+            "虚拟网络适配器名" => current.nic = value.to_owned(),
             _ => {}
         }
     }
@@ -98,7 +90,17 @@ const MONTHS: [&str; 12] = ["1月", "2月", "3月", "4月", "5月", "6月", "7�
 
 /// 时间只给到秒级解析；失败就返回 None，由前端显示为未知，不做静默兜底成 0。
 pub fn parse_softether_time(text: &str) -> Option<i64> {
-    let re = Regex::new(r"(\d{4})年(\d{1,2})月(\d{1,2})日\([^)]*\)\s*(\d{1,2})点(\d{1,2})分(\d{1,2})秒").ok()?;
+    if text.is_empty() {
+        return None;
+    }
+    static TIME_PATTERN: OnceLock<Regex> = OnceLock::new();
+    let re = TIME_PATTERN.get_or_init(|| {
+        // 只匹配一行短时间戳，不必为每个匹配线程保留 DFA 缓存。
+        RegexBuilder::new(r"(\d{4})年(\d{1,2})月(\d{1,2})日\([^)]*\)\s*(\d{1,2})点(\d{1,2})分(\d{1,2})秒")
+            .dfa_size_limit(0)
+            .build()
+            .expect("valid SoftEther time pattern")
+    });
     let cap = re.captures(text)?;
     let year: i32 = cap[1].parse().ok()?;
     let month: i32 = cap[2].parse().ok()?;
@@ -112,8 +114,10 @@ pub fn parse_softether_time(text: &str) -> Option<i64> {
 }
 
 fn parse_number(text: &str) -> u64 {
-    let digits: String = text.chars().filter(|c| c.is_ascii_digit()).collect();
-    digits.parse().unwrap_or(0)
+    text.bytes()
+        .filter(u8::is_ascii_digit)
+        .try_fold(0_u64, |value, digit| value.checked_mul(10)?.checked_add(u64::from(digit - b'0')))
+        .unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------
@@ -198,7 +202,7 @@ fn is_disconnected(output: &str) -> bool {
 }
 
 /// 表格里按多个可能的列名取值，解决表头随语言变化的问题。
-pub fn table_value_any(rows: &[(String, String)], keys: &[&str]) -> Option<String> {
+fn table_value_any<'a>(rows: &[(&str, &'a str)], keys: &[&str]) -> Option<&'a str> {
     for key in keys {
         if let Some(found) = table_value(rows, key) {
             if !found.is_empty() && found != "－" && found != "-" {
@@ -222,20 +226,14 @@ pub fn disconnect_acceptable(output: &str) -> bool {
 }
 
 pub fn parse_account_status(output: &str) -> SessionSnapshot {
-    let rows = parse_table(output);
-    let state = table_value_any(
-        &rows,
-        &["会话状态", "Session Status", "セッション状態"],
-    )
-    .unwrap_or_else(|| "未知".to_string());
-    let connected = status_is_connected(&state);
-    let value = |keys: &[&str]| -> String {
-        table_value_any(&rows, keys).unwrap_or_default()
-    };
+    let rows: Vec<_> = table_rows(output).collect();
+    let state = table_value_any(&rows, &["会话状态", "Session Status", "セッション状態"]).unwrap_or("未知");
+    let field = |keys: &[&str]| table_value_any(&rows, keys).unwrap_or_default();
+    let value = |keys: &[&str]| field(keys).to_owned();
     SessionSnapshot {
         name: value(&["VPN 连接设置名称", "VPN Connection Setting Name", "VPN 接続設定名"]),
-        connected,
-        state,
+        connected: status_is_connected(state),
+        state: state.to_owned(),
         host: value(&[
             "服务器名",
             "目标 VPN Server 主机名",
@@ -248,18 +246,15 @@ pub fn parse_account_status(output: &str) -> SessionSnapshot {
         udp_accel: value(&["UDP 加速已激活", "UDP Acceleration is Active", "UDP アクセラレーション"]),
         encrypted: value(&["加密", "Encryption", "暗号化"]),
         tcp_connections: value(&["TCP 连接数", "Number of TCP Connections", "TCP 接続数"]),
-        connected_since: {
-            let raw = value(&["连接开始时间", "Connection Started at", "接続開始時刻"]);
-            parse_softether_time(&raw)
-        },
-        rx_bytes: parse_number(&value(&["输入数据量", "Data Size (Received)", "受信データサイズ"])),
-        tx_bytes: parse_number(&value(&["输出数据量", "Data Size (Sent)", "送信データサイズ"])),
-        rx_packets: parse_number(&value(&[
+        connected_since: parse_softether_time(field(&["连接开始时间", "Connection Started at", "接続開始時刻"])),
+        rx_bytes: parse_number(field(&["输入数据量", "Data Size (Received)", "受信データサイズ"])),
+        tx_bytes: parse_number(field(&["输出数据量", "Data Size (Sent)", "送信データサイズ"])),
+        rx_packets: parse_number(field(&[
             "传入单播数据包",
             "Unicast Packets (Received)",
             "受信ユニキャストパケット数",
         ])),
-        tx_packets: parse_number(&value(&[
+        tx_packets: parse_number(field(&[
             "传出单播数据包",
             "Unicast Packets (Sent)",
             "送信ユニキャストパケット数",
@@ -284,15 +279,15 @@ pub struct AccountDetail {
 }
 
 pub fn parse_account_detail(output: &str) -> AccountDetail {
-    let rows = parse_table(output);
+    let rows: Vec<_> = table_rows(output).collect();
     let get = |k: &str| table_value(&rows, k).unwrap_or_default();
     AccountDetail {
-        name: get("VPN 连接设置名称"),
-        host: get("目标 VPN Server 主机名"),
+        name: get("VPN 连接设置名称").to_owned(),
+        host: get("目标 VPN Server 主机名").to_owned(),
         port: get("目标 VPN Server 端口号").parse().unwrap_or(443),
-        hub: get("目标 VPN Server 虚拟 HUB 名称"),
-        user: get("用户名"),
-        nic: get("用于连接的设备名"),
+        hub: get("目标 VPN Server 虚拟 HUB 名称").to_owned(),
+        user: get("用户名").to_owned(),
+        nic: get("用于连接的设备名").to_owned(),
         encrypted: get("通过 SSL 加密").contains("启用"),
         compress: get("数据压缩").contains("启用"),
         half_connection: get("使用半双工模式").contains("启用"),
@@ -313,15 +308,15 @@ pub struct NicInfo {
 
 pub fn parse_nic_list(output: &str) -> Vec<NicInfo> {
     let mut nics: Vec<NicInfo> = Vec::new();
-    for (key, value) in parse_table(output) {
+    for (key, value) in table_rows(output) {
         if key == "虚拟网络适配器名" {
-            nics.push(NicInfo { name: value, enabled: true, mac: String::new() });
+            nics.push(NicInfo { name: value.to_owned(), enabled: true, mac: String::new() });
             continue;
         }
         let Some(current) = nics.last_mut() else { continue };
-        match key.as_str() {
+        match key {
             "状态" => current.enabled = value.contains("启用"),
-            "MAC 地址" => current.mac = value,
+            "MAC 地址" => current.mac = value.to_owned(),
             _ => {}
         }
     }
@@ -405,6 +400,24 @@ UDP 加速已激活     |否
         assert_eq!(status.tx_bytes, 7878);
         assert_eq!(status.udp_accel, "否");
         assert!(status.connected_since.is_some());
+    }
+
+    #[test]
+    fn status_keeps_key_priority_first_occurrence_and_placeholder_fallback() {
+        let status = parse_account_status(concat!(
+            "Session Status | Not Connected\r\n",
+            "会话状态 | 连接完成\r\n",
+            "会话状态 | 重试\r\n",
+            "服务器名 | －\r\n",
+            "服务器名 | ignored\r\n",
+            "Host Name | host|alias\r\n",
+            "输入数据量 | 18,446,744,073,709,551,615 bytes\r\n",
+            "输出数据量 | 18,446,744,073,709,551,616 bytes\r\n",
+        ));
+        assert!(status.connected);
+        assert_eq!(status.host, "host|alias");
+        assert_eq!(status.rx_bytes, u64::MAX);
+        assert_eq!(status.tx_bytes, 0);
     }
 
     #[test]

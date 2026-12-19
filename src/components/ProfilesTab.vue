@@ -52,13 +52,12 @@ interface AccountGroup {
 
 /** 各客户端目录的静态清单（服务没跑时也能读到） */
 const rawGroups = shallowRef<ClientAccountGroup[]>([])
+let groupRequest = 0
 
 async function loadGroups() {
-  try {
-    rawGroups.value = await clientAccountGroups()
-  } catch {
-    rawGroups.value = []
-  }
+  const request = ++groupRequest
+  const result = await clientAccountGroups().catch(() => [])
+  if (request === groupRequest) rawGroups.value = result
 }
 
 const refreshing = ref(false)
@@ -102,7 +101,7 @@ const groups = computed<AccountGroup[]>(() => {
   const list: AccountGroup[] = rawGroups.value.map((group) => {
     if (!group.current) return group
     // 服务在跑且读到了账号 → 用实时的；否则退回静态，至少能看见有哪些配置
-    const rows: RowAccount[] = live.length ? live.map((account) => ({ ...account })) : group.accounts
+    const rows: RowAccount[] = live.length ? live : group.accounts
     return { ...group, accounts: rows }
   })
 
@@ -118,7 +117,7 @@ const groups = computed<AccountGroup[]>(() => {
       label: t('profiles.currentClient'),
       current: true,
       source: settings.value?.clientSource ?? 'bundled',
-      accounts: live.map((account) => ({ ...account })),
+      accounts: live,
     })
   }
   return list
@@ -214,14 +213,19 @@ async function openGroupDir(group: AccountGroup) {
 
 // 连接页负责轮询；这里进页面时补一次，避免停在别的页签时状态变旧
 watch(
-  () => [overview.value?.serviceRunning, accounts.value.length] as const,
+  [
+    () => overview.value?.serviceRunning,
+    () => overview.value?.vpnDir,
+    () => settings.value?.vpnDir,
+    () => accounts.value.length,
+    () => settings.value?.clientSource,
+  ],
   () => void loadGroups(),
   { immediate: true },
 )
 
 onMounted(() => {
   void refresh().catch(() => {})
-  void loadGroups()
 })
 </script>
 

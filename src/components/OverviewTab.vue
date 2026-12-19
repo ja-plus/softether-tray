@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, triggerRef, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { ArrowRight, ArrowRightLeft, Loader2, Plus, RefreshCw, PlugZap, Power } from '../lib/icons'
 import DisconnectIcon from './DisconnectIcon.vue'
@@ -37,6 +37,7 @@ interface RateSample {
 }
 
 const rates = shallowRef<RateSample[]>([])
+const EMPTY_RATE: RateSample = { rx: 0, tx: 0 }
 const errorText = ref('')
 /** 手动刷新的忙碌态，与轮询、与操作类 busy 都分开 */
 const refreshing = ref(false)
@@ -110,30 +111,32 @@ async function askSwitch(target: AccountSource) {
   void switchClientDir(target.dir, target.source)
 }
 
-async function loadOtherSource() {
-  // 不看服务是否在跑：停了之后仍要能告诉用户"账号在哪个目录里"，
-  // 那正是切换的唯一时机
-  if (accounts.value.length) {
-    otherSource.value = null
-    return
-  }
-  try {
-    otherSource.value = await findSourceWithAccounts()
-  } catch {
-    // 拿不到就退回纯文案提示，不足以打断页面
-    otherSource.value = null
-  }
-}
-
-// 声明必须在下面 watch 之前：watch 的 getter 会立刻执行一次，
-// 先跑 watch 再声明 accounts 会撞上 TDZ，整个组件首帧就抛错白屏
 const accounts = computed(() => overview.value?.accounts ?? [])
+const sourceRefresh = ref(0)
 
-// immediate：首屏就可能是"服务在跑 + 没有账号"，那时没有任何状态变化会
-// 触发上面这个 watch，不主动查一次就一直空着
+// 分别观察值，避免每次轮询替换 overview 都重新扫盘。手动刷新仍会查询外部改动。
 watch(
-  () => [overview.value?.serviceRunning, accounts.value.length] as const,
-  () => void loadOtherSource(),
+  [
+    () => overview.value?.serviceRunning,
+    () => overview.value?.vpnDir,
+    () => settings.value?.vpnDir,
+    () => accounts.value.length,
+    () => settings.value?.clientSource,
+    sourceRefresh,
+  ],
+  async ([, clientDir, configuredDir, accountCount], [, previousDir, previousConfiguredDir], onCleanup) => {
+    if (accountCount) {
+      otherSource.value = null
+      return
+    }
+    if (clientDir !== previousDir || configuredDir !== previousConfiguredDir) {
+      otherSource.value = null
+    }
+    let stale = false
+    onCleanup(() => (stale = true))
+    const source = await findSourceWithAccounts().catch(() => null)
+    if (!stale) otherSource.value = source
+  },
   { immediate: true },
 )
 
@@ -169,7 +172,7 @@ async function createDefaultNic() {
   }
 }
 
-const currentRate = computed(() => rates.value[rates.value.length - 1] ?? { rx: 0, tx: 0 })
+const currentRate = computed(() => rates.value[rates.value.length - 1] ?? EMPTY_RATE)
 // 只在采样集变化时生成曲线数组；每秒的时长刷新不会白白重建两个新数组
 const rxRates = computed(() => rates.value.map((sample) => sample.rx))
 const txRates = computed(() => rates.value.map((sample) => sample.tx))
@@ -225,12 +228,20 @@ function joinWarnings(list: string[]): string {
   return list.join(locale.value === 'en' ? '; ' : '；')
 }
 
+function resetRates() {
+  previous = null
+  if (rates.value.length) {
+    rates.value.length = 0
+    triggerRef(rates)
+  }
+}
+
 function recordRate() {
+  if (document.hidden) return
   const current = overview.value
   // 未连接时把曲线清空；连接状态本身由 snapshot 决定，速率取网卡计数器
   if (!current?.snapshot) {
-    rates.value = []
-    previous = null
+    resetRates()
     return
   }
   const at = Date.now()
@@ -240,7 +251,10 @@ function recordRate() {
       // 网卡重建（重连）时计数器会归零，Math.max 兜住这种负增量
       const rx = Math.max(0, (current.linkRxBytes - previous.rx) / deltaSeconds)
       const tx = Math.max(0, (current.linkTxBytes - previous.tx) / deltaSeconds)
-      rates.value = [...rates.value, { rx, tx }].slice(-40)
+      const samples = rates.value
+      if (samples.length === 40) samples.shift()
+      samples.push({ rx, tx })
+      triggerRef(rates)
     }
   }
   previous = { at, rx: current.linkRxBytes, tx: current.linkTxBytes }
@@ -278,6 +292,7 @@ async function manualRefresh() {
   const startedAt = Date.now()
   try {
     await refresh(true)
+    sourceRefresh.value += 1
     errorText.value = ''
     recordRate()
     const elapsed = Date.now() - startedAt
@@ -315,8 +330,7 @@ function onVisibilityChange() {
   } else {
     // 藏起来以后采不到 2 秒粒度的点：10 秒攒出来的曲线是假的，
     // 留着还会让回来第一眼看到一段被"拉长"的尖刺。清掉，回来重新攒。
-    rates.value = []
-    previous = null
+    resetRates()
   }
 }
 
@@ -331,13 +345,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 
-watch(
-  () => snapshot.value?.name,
-  () => {
-    rates.value = []
-    previous = null
-  },
-)
+watch(() => snapshot.value?.name, resetRates)
 </script>
 
 <template>

@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
+use std::io::Read;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::settings::{self, which, Settings};
@@ -13,9 +15,9 @@ pub struct Overview {
     pub iface: Option<String>,
     pub iface_ipv4: Option<String>,
     pub iface_mtu: Option<u16>,
-    pub accounts: Vec<AccountSummary>,
-    pub nics: Vec<NicInfo>,
-    pub snapshot: Option<SessionSnapshot>,
+    pub accounts: Arc<Vec<AccountSummary>>,
+    pub nics: Arc<Vec<NicInfo>>,
+    pub snapshot: Option<Arc<SessionSnapshot>>,
     pub vpncmd_ready: bool,
     pub vpn_dir: Option<String>,
     /// **正在跑的那个客户端进程**所在目录。
@@ -37,7 +39,7 @@ pub struct Overview {
 
 /// `vpnclient` 进程探测结果的短缓存。
 ///
-/// `read_overview` 每 2 秒一轮，而一次探测要 fork 一个 pgrep；缓存只活 2 秒。
+/// `read_overview` 每 2 秒一轮；缓存只活 2 秒，供同时读取状态的调用共用。
 /// 启停服务之后必须调 `invalidate_service_cache()`，否则紧接着的状态读取
 /// 会拿到动作之前的旧答案。
 static SERVICE_CACHE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
@@ -65,26 +67,30 @@ pub fn running_client_pids() -> Vec<u32> {
         return Vec::new();
     };
     let mut pids: Vec<u32> = Vec::new();
+    let mut path = PathBuf::from("/proc");
+    let mut raw = Vec::new();
     for entry in entries.flatten() {
-        let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|name| name.parse::<u32>().ok()) else {
             continue;
         };
-        let Ok(raw) = std::fs::read(entry.path().join("cmdline")) else {
+        path.push(name);
+        path.push("cmdline");
+        raw.clear();
+        let result = std::fs::File::open(&path).and_then(|mut file| file.read_to_end(&mut raw));
+        path.pop();
+        path.pop();
+        if result.is_err() {
             continue;
-        };
+        }
         let mut argv = raw.split(|byte| *byte == 0).filter(|part| !part.is_empty());
         let (Some(argv0), Some(argv1)) = (argv.next(), argv.next()) else {
             continue;
         };
-        let argv0 = String::from_utf8_lossy(argv0);
-        let base = argv0.rsplit('/').next().unwrap_or(&argv0);
-        if !matches!(base, "vpnclient" | "vpnclient_x64") {
-            continue;
+        let base = argv0.rsplit(|byte| *byte == b'/').next().unwrap_or(argv0);
+        if matches!(base, b"vpnclient" | b"vpnclient_x64") && argv1 == b"execsvc" {
+            pids.push(pid);
         }
-        if String::from_utf8_lossy(argv1) != "execsvc" {
-            continue;
-        }
-        pids.push(pid);
     }
     pids.sort_unstable();
     pids
@@ -131,7 +137,7 @@ pub fn service_running() -> bool {
     probe_service_running()
 }
 
-/// 高频轮询专用：结果缓存 2 秒，挡住反复 fork pgrep。
+/// 高频轮询专用：结果缓存 2 秒，挡住反复扫描 `/proc`。
 pub fn service_running_cached() -> bool {
     let now = Instant::now();
     if let Ok(cache) = SERVICE_CACHE.lock() {
@@ -165,9 +171,16 @@ const INVENTORY_TTL: Duration = Duration::from_secs(30);
 
 struct InventoryCache {
     at: Instant,
-    accounts: Vec<AccountSummary>,
-    nics: Vec<NicInfo>,
+    inventory: Inventory,
 }
+
+#[derive(Clone, Default)]
+struct Inventory {
+    accounts: Arc<Vec<AccountSummary>>,
+    nics: Arc<Vec<NicInfo>>,
+}
+
+static EMPTY_INVENTORY: OnceLock<Inventory> = OnceLock::new();
 
 /// `AccountStatusGet` 的结果缓存。
 ///
@@ -182,7 +195,7 @@ struct StatusCache {
     at: Instant,
     name: String,
     /// `None` 表示这个账号当前未连接；未连接也要缓存，否则每轮都会白 fork 一次
-    snapshot: Option<SessionSnapshot>,
+    snapshot: Option<Arc<SessionSnapshot>>,
 }
 
 /// 把两层缓存清空。操作路径（连接/断开/启停）读状态前必须调用。
@@ -195,22 +208,21 @@ pub fn clear_overview_cache() {
     }
 }
 
-fn cached_inventory(now: Instant) -> Option<(Vec<AccountSummary>, Vec<NicInfo>)> {
+fn cached_inventory(now: Instant) -> Option<Inventory> {
     let cache = INVENTORY.lock().ok()?;
     let entry = cache.as_ref()?;
-    (now.duration_since(entry.at) < INVENTORY_TTL)
-        .then(|| (entry.accounts.clone(), entry.nics.clone()))
+    (now.duration_since(entry.at) < INVENTORY_TTL).then(|| entry.inventory.clone())
 }
 
-fn store_inventory(at: Instant, accounts: Vec<AccountSummary>, nics: Vec<NicInfo>) {
+fn store_inventory(at: Instant, inventory: Inventory) {
     if let Ok(mut cache) = INVENTORY.lock() {
-        *cache = Some(InventoryCache { at, accounts, nics });
+        *cache = Some(InventoryCache { at, inventory });
     }
 }
 
 /// 读账户与网卡清单。任一路读失败都不写缓存——客户端可能正在重启，
 /// 把一份空清单钉住 30 秒会让界面以为账号都丢了。
-fn read_inventory(settings: &Settings, now: Instant) -> (Vec<AccountSummary>, Vec<NicInfo>) {
+fn read_inventory(settings: &Settings, now: Instant) -> Inventory {
     if let Some(hit) = cached_inventory(now) {
         return hit;
     }
@@ -230,13 +242,14 @@ fn read_inventory(settings: &Settings, now: Instant) -> (Vec<AccountSummary>, Ve
         }
         _ => complete = false,
     }
+    let inventory = Inventory { accounts: Arc::new(accounts), nics: Arc::new(nics) };
     if complete {
-        store_inventory(now, accounts.clone(), nics.clone());
+        store_inventory(now, inventory.clone());
     }
-    (accounts, nics)
+    inventory
 }
 
-fn cached_status(now: Instant, name: &str) -> Option<Option<SessionSnapshot>> {
+fn cached_status(now: Instant, name: &str) -> Option<Option<Arc<SessionSnapshot>>> {
     let cache = STATUS.lock().ok()?;
     let entry = cache.as_ref()?;
     if entry.name == name && now.duration_since(entry.at) < STATUS_TTL {
@@ -245,13 +258,13 @@ fn cached_status(now: Instant, name: &str) -> Option<Option<SessionSnapshot>> {
     None
 }
 
-fn read_status(settings: &Settings, name: &str, now: Instant) -> Option<SessionSnapshot> {
+fn read_status(settings: &Settings, name: &str, now: Instant) -> Option<Arc<SessionSnapshot>> {
     if let Some(hit) = cached_status(now, name) {
         return hit;
     }
     let output = settings::vpncmd(settings, settings::VpncmdAuth::Plain, &["AccountStatusGet", name]).ok()?;
     let parsed = softether::parse_account_status(&output.stdout);
-    let snapshot = parsed.connected.then_some(parsed);
+    let snapshot = parsed.connected.then(|| Arc::new(parsed));
     if let Ok(mut cache) = STATUS.lock() {
         *cache = Some(StatusCache { at: now, name: name.to_string(), snapshot: snapshot.clone() });
     }
@@ -272,18 +285,23 @@ fn link_counters(iface: &str) -> Option<(u64, u64)> {
 
 /// SoftEther 的 Linux 客户端按「虚拟适配器名」建 tap：设备名 = `vpn_` + 适配器名小写。
 /// 适配器 `VPN` → `vpn_vpn`，`tet-test` → `vpn_tet-test`。
-fn device_name_for_adapter(adapter: &str) -> Option<String> {
-    let trimmed = adapter.trim();
-    if trimmed.is_empty() {
-        return None;
+fn adapter_matches_device(adapter: &str, device: &str) -> bool {
+    let adapter = adapter.trim();
+    let Some(suffix) = device.strip_prefix("vpn_") else { return false };
+    if adapter.is_empty() {
+        return false;
     }
-    Some(format!("vpn_{}", trimmed.to_lowercase()))
+    if adapter.is_ascii() {
+        adapter.bytes().map(|byte| byte.to_ascii_lowercase()).eq(suffix.bytes())
+    } else {
+        adapter.to_lowercase() == suffix
+    }
 }
 
 /// MAC 归一化：`5E8D018EA0DB`（vpncmd 的输出）与 `5e:8d:01:8e:a0:db`（sysfs）
 /// 必须能对上。
-fn normalize_mac(raw: &str) -> String {
-    raw.chars().filter(|c| c.is_ascii_hexdigit()).map(|c| c.to_ascii_lowercase()).collect()
+fn mac_digits(raw: &str) -> impl Iterator<Item = u8> + '_ {
+    raw.bytes().filter(u8::is_ascii_hexdigit).map(|byte| byte.to_ascii_lowercase())
 }
 
 /// 一块候选虚拟网卡的现场快照。
@@ -291,7 +309,7 @@ fn normalize_mac(raw: &str) -> String {
 pub struct IfaceCandidate {
     pub name: String,
     pub has_ipv4: bool,
-    /// 归一化后的 MAC；读不到就是空串。
+    /// MAC 地址；读不到就是空串。
     pub mac: String,
 }
 
@@ -309,19 +327,17 @@ pub fn pick_iface(
     accounts: &[AccountSummary],
     nics: &[NicInfo],
 ) -> Option<String> {
-    if candidates.is_empty() {
-        return None;
-    }
-    let exists = |name: &str| candidates.iter().any(|candidate| candidate.name == name);
+    let fallback = candidates.first()?;
 
     // 1) 已连接的账户优先，其次是正在连的，最后按账户清单顺序
-    let mut ordered: Vec<&AccountSummary> = accounts.iter().collect();
-    ordered.sort_by_key(|account| state_rank(&account.status));
-    for account in &ordered {
-        let Some(device) = device_name_for_adapter(&account.nic) else { continue };
-        if exists(&device) {
-            return Some(device);
-        }
+    let by_name = accounts.iter().filter_map(|account| {
+        candidates
+            .iter()
+            .find(|candidate| adapter_matches_device(&account.nic, &candidate.name))
+            .map(|hit| (state_rank(&account.status), hit))
+    });
+    if let Some((_, hit)) = by_name.min_by_key(|(rank, _)| *rank) {
+        return Some(hit.name.clone());
     }
 
     // 2) 名字对不上时按 MAC 认：适配器名里有大小写、空格、非法字符时
@@ -329,25 +345,28 @@ pub fn pick_iface(
     //
     //    两边都归一化再比：sysfs 是 `5e:96:...`，vpncmd 是 `5E961B...`，
     //    直接字符串比会全部不命中（而且不报错，只是悄悄退回字典序）。
-    for account in &ordered {
-        let Some(nic) = nics.iter().find(|nic| nic.name == account.nic) else { continue };
-        let mac = normalize_mac(&nic.mac);
-        if mac.is_empty() {
-            continue;
+    let by_mac = accounts.iter().filter_map(|account| {
+        let nic = nics.iter().find(|nic| nic.name == account.nic)?;
+        if mac_digits(&nic.mac).next().is_none() {
+            return None;
         }
-        if let Some(hit) = candidates.iter().find(|candidate| normalize_mac(&candidate.mac) == mac) {
-            return Some(hit.name.clone());
-        }
+        candidates
+            .iter()
+            .find(|candidate| mac_digits(&candidate.mac).eq(mac_digits(&nic.mac)))
+            .map(|hit| (state_rank(&account.status), hit))
+    });
+    if let Some((_, hit)) = by_mac.min_by_key(|(rank, _)| *rank) {
+        return Some(hit.name.clone());
     }
 
     // 3) 只有一块网卡有地址时，它一定就是隧道网卡
-    let with_addr: Vec<&IfaceCandidate> = candidates.iter().filter(|c| c.has_ipv4).collect();
-    if let [only] = with_addr.as_slice() {
+    let mut with_addr = candidates.iter().filter(|c| c.has_ipv4);
+    if let (Some(only), None) = (with_addr.next(), with_addr.next()) {
         return Some(only.name.clone());
     }
 
     // 4) 兜底：至少让界面上有个设备名，别显示"未知"
-    candidates.first().map(|candidate| candidate.name.clone())
+    Some(fallback.name.clone())
 }
 
 /// 扫一遍 `/sys/class/net` 里的虚拟网卡。
@@ -358,22 +377,20 @@ fn iface_candidates(ipv4: &[(String, String)]) -> Vec<IfaceCandidate> {
     let Ok(entries) = std::fs::read_dir("/sys/class/net") else {
         return Vec::new();
     };
-    let mut names: Vec<String> = entries
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.file_name().to_string_lossy().to_string())
-        .filter(|name| name.starts_with("vpn_"))
-        .collect();
-    names.sort();
-    names
-        .into_iter()
+    let mut candidates: Vec<_> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            name.as_encoded_bytes().starts_with(b"vpn_").then(|| name.to_string_lossy().into_owned())
+        })
         .map(|name| IfaceCandidate {
             has_ipv4: ipv4.iter().any(|(candidate, _)| candidate == &name),
-            mac: std::fs::read_to_string(format!("/sys/class/net/{name}/address"))
-                .map(|text| normalize_mac(&text))
-                .unwrap_or_default(),
+            mac: std::fs::read_to_string(format!("/sys/class/net/{name}/address")).unwrap_or_default(),
             name,
         })
-        .collect()
+        .collect();
+    candidates.sort_by(|a, b| a.name.cmp(&b.name));
+    candidates
 }
 
 /// 当前该当作隧道网卡的设备名。
@@ -386,9 +403,6 @@ pub fn detect_iface(
     ipv4: &[(String, String)],
 ) -> Option<String> {
     let candidates = iface_candidates(ipv4);
-    if candidates.is_empty() {
-        return None;
-    }
     pick_iface(&candidates, accounts, nics)
 }
 
@@ -408,18 +422,21 @@ fn build_overview(settings: &Settings, fresh: bool) -> Overview {
         clear_overview_cache();
     }
     let now = Instant::now();
-    // 轮询路径用缓存版探测：每 2 秒 fork 一次 pgrep 没必要
+    // 轮询路径用缓存版探测，避免短时间内重复扫 /proc。
     let running = service_running_cached();
-    let vpncmd_ready = settings::vpncmd_path(settings).is_some();
-    let (accounts, nics, snapshot) = if vpncmd_ready && running {
-        let (accounts, nics) = read_inventory(settings, now);
-        let snapshot = active_account(settings, &accounts)
-            .and_then(|name| read_status(settings, &name, now));
-        (accounts, nics, snapshot)
+    let vpn_dir = settings::find_vpn_dir(settings);
+    let vpncmd_ready = vpn_dir.is_some()
+        || settings::explicit_vpncmd_path(settings).is_some()
+        || which("vpncmd").is_some();
+    let (Inventory { accounts, nics }, snapshot) = if vpncmd_ready && running {
+        let inventory = read_inventory(settings, now);
+        let snapshot = active_account_name(settings, &inventory.accounts)
+            .and_then(|name| read_status(settings, name, now));
+        (inventory, snapshot)
     } else {
         // 客户端没跑：清缓存，下次启动绝不能拿停机前的清单
         clear_overview_cache();
-        (Vec::new(), Vec::new(), None)
+        (EMPTY_INVENTORY.get_or_init(Inventory::default).clone(), None)
     };
     // 网卡要在拿到账户清单之后才认：设备名必须和"哪个账户连着"对上，
     // 机器上可能同时存在多块 tap（见 `pick_iface` 的说明）。
@@ -431,8 +448,8 @@ fn build_overview(settings: &Settings, fresh: bool) -> Overview {
     let (link_rx_bytes, link_tx_bytes) = iface.as_deref().and_then(link_counters).unwrap_or((0, 0));
     let mut route_warnings = Vec::new();
     if snapshot.is_none() && !routes.is_empty() {
-        let iface_name = iface.clone().unwrap_or_else(|| {
-            crate::i18n::tr("虚拟网卡", "virtual adapter").to_string()
+        let iface_name = iface.as_deref().unwrap_or_else(|| {
+            crate::i18n::tr("虚拟网卡", "virtual adapter")
         });
         route_warnings.push(if crate::i18n::is_en() {
             format!(
@@ -452,9 +469,9 @@ fn build_overview(settings: &Settings, fresh: bool) -> Overview {
     Overview {
         service_running: running,
         iface_ipv4: iface.as_deref().and_then(|name| {
-            ipv4.iter()
+            ipv4.into_iter()
                 .find(|(candidate, _)| candidate == name)
-                .map(|(_, addr)| addr.clone())
+                .map(|(_, addr)| addr)
         }),
         iface_mtu: iface.as_deref().and_then(settings::interface_mtu),
         iface,
@@ -462,7 +479,7 @@ fn build_overview(settings: &Settings, fresh: bool) -> Overview {
         nics,
         snapshot,
         vpncmd_ready,
-        vpn_dir: settings::find_vpn_dir(settings).map(|p| settings::path_display(&p)),
+        vpn_dir: vpn_dir.map(|p| settings::path_display(&p)),
         running_dir: if running { running_client_dir() } else { None },
         routes,
         route_warnings,
@@ -486,17 +503,21 @@ fn state_rank(status: &str) -> u8 {
 }
 
 pub fn active_account(settings: &Settings, accounts: &[AccountSummary]) -> Option<String> {
+    active_account_name(settings, accounts).map(str::to_owned)
+}
+
+fn active_account_name<'a>(settings: &Settings, accounts: &'a [AccountSummary]) -> Option<&'a str> {
     if let Some(name) = &settings.active_account {
-        if accounts.iter().any(|a| &a.name == name) {
-            return Some(name.clone());
+        if let Some(account) = accounts.iter().find(|a| &a.name == name) {
+            return Some(&account.name);
         }
     }
     accounts
         .iter()
         .find(|a| state_rank(&a.status) == 0)
-        .map(|a| a.name.clone())
-        .or_else(|| accounts.iter().find(|a| state_rank(&a.status) == 1).map(|a| a.name.clone()))
-        .or_else(|| accounts.first().map(|a| a.name.clone()))
+        .or_else(|| accounts.iter().find(|a| state_rank(&a.status) == 1))
+        .or_else(|| accounts.first())
+        .map(|a| a.name.as_str())
 }
 
 pub fn account_detail(settings: &Settings, name: &str) -> Result<AccountDetail, String> {
@@ -916,27 +937,31 @@ mod tests {
     /// 缓存命中时必须完全不碰 vpncmd（否则等于没优化）。
     #[test]
     fn overview_cache_short_circuits_refresh() {
+        clear_overview_cache();
+        let now = Instant::now();
+        let inventory = Inventory {
+            accounts: Arc::new(vec![account("cached-account", "已连接", "VPN")]),
+            nics: Arc::new(vec![nic("VPN", "5E961B621496")]),
+        };
+        store_inventory(now, inventory.clone());
         let settings = Settings::default();
-        if !service_running_cached() {
-            // 客户端没跑：这条路径本来就不读 vpncmd，跳过环境相关的断言
-            return;
-        }
+        let hit = read_inventory(&settings, now);
+        assert!(Arc::ptr_eq(&inventory.accounts, &hit.accounts));
+        assert!(Arc::ptr_eq(&inventory.nics, &hit.nics));
+        assert!(cached_inventory(now + INVENTORY_TTL).is_none());
+
+        let snapshot = Arc::new(SessionSnapshot { name: "cached-account".into(), connected: true, ..Default::default() });
+        *STATUS.lock().unwrap() = Some(StatusCache {
+            at: now,
+            name: snapshot.name.clone(),
+            snapshot: Some(Arc::clone(&snapshot)),
+        });
+        let hit = read_status(&settings, &snapshot.name, now).unwrap();
+        assert!(Arc::ptr_eq(&snapshot, &hit));
+        assert!(cached_status(now + STATUS_TTL, &snapshot.name).is_none());
         clear_overview_cache();
-        store_inventory(
-            Instant::now(),
-            vec![AccountSummary {
-                name: "cached-account".into(),
-                status: "已连接".into(),
-                host: "example.invalid".into(),
-                port: Some(443),
-                hub: "VPN".into(),
-                nic: "VPN".into(),
-            }],
-            Vec::new(),
-        );
-        let (accounts, _) = read_inventory(&settings, Instant::now());
-        assert_eq!(accounts.len(), 1, "命中缓存必须直接返回缓存内容，不再启动 vpncmd");
-        clear_overview_cache();
+        assert!(cached_inventory(now).is_none());
+        assert!(cached_status(now, &snapshot.name).is_none());
     }
 
     fn account(name: &str, status: &str, nic: &str) -> AccountSummary {
@@ -986,6 +1011,22 @@ mod tests {
         assert_eq!(pick_iface(&candidates, &accounts, &nics).as_deref(), Some("vpn_1"));
     }
 
+    #[test]
+    fn device_name_beats_mac_and_tied_accounts_keep_list_order() {
+        let candidates = [
+            candidate("vpn_a", false, "5e:8d:01:8e:a0:db"),
+            candidate("vpn_b", false, "5e:96:1b:62:14:96"),
+            candidate("vpn_c", false, ""),
+        ];
+        let accounts = [
+            account("first", "已连接", "other"),
+            account("second", "连接中", "B"),
+            account("third", "连接中", "C"),
+        ];
+        let nics = [nic("other", "5E8D018EA0DB")];
+        assert_eq!(pick_iface(&candidates, &accounts, &nics).as_deref(), Some("vpn_b"));
+    }
+
     /// 清单拿不到（客户端没跑/vpncmd 不可用）时，只有一块网卡有地址就认它。
     #[test]
     fn falls_back_to_the_only_iface_with_address() {
@@ -1010,8 +1051,10 @@ mod tests {
     /// 适配器名 → 设备名的规则（vpncmd 里是大写 `VPN`，设备是小写 `vpn_vpn`）。
     #[test]
     fn device_name_lowercases_adapter() {
-        assert_eq!(device_name_for_adapter("VPN").as_deref(), Some("vpn_vpn"));
-        assert_eq!(device_name_for_adapter("tet-test").as_deref(), Some("vpn_tet-test"));
-        assert_eq!(device_name_for_adapter("  ").as_deref(), None);
+        assert!(adapter_matches_device(" VPN ", "vpn_vpn"));
+        assert!(adapter_matches_device("tet-test", "vpn_tet-test"));
+        assert!(adapter_matches_device("ΟΣ", "vpn_ος"));
+        assert!(!adapter_matches_device("VPN", "vpn_VPN"));
+        assert!(!adapter_matches_device("  ", "vpn_"));
     }
 }

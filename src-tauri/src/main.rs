@@ -1,7 +1,9 @@
 use serde::Serialize;
+use std::borrow::Cow;
 use std::collections::HashSet;
+use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -14,14 +16,22 @@ use tauri_plugin_notification::NotificationExt;
 use softether_tray_lib::accounts::{self, AccountInput};
 use softether_tray_lib::client_dir::{self, ClientCandidate};
 use softether_tray_lib::settings::{self, Settings};
-use softether_tray_lib::softether::{AccountDetail, DiagResult, NicInfo};
+use softether_tray_lib::softether::{self, AccountDetail, AccountSummary, DiagResult, NicInfo};
 use softether_tray_lib::vpn::{self, Overview};
 
 struct AppState {
-    settings: Mutex<Settings>,
+    settings: Mutex<Arc<Settings>>,
     /// 上次建托盘菜单时的内容签名。内容没变就不重建菜单——
     /// Linux 上 set_menu 是一趟 DBus 往返，2 秒一轮的轮询不该反复折腾托盘。
-    tray_signature: Mutex<Option<String>>,
+    tray_signature: Mutex<Option<TraySignature>>,
+}
+
+struct TraySignature {
+    english: bool,
+    service_running: bool,
+    connected_name: Option<String>,
+    accounts: Weak<Vec<AccountSummary>>,
+    items: Vec<(String, bool)>,
 }
 
 static TERMINATION_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -64,8 +74,8 @@ fn begin_operation_or_report(app: &AppHandle) -> Option<std::sync::MutexGuard<'s
     }
 }
 
-fn state_settings(state: &State<AppState>) -> Settings {
-    state.settings.lock().map(|s| s.clone()).unwrap_or_default()
+fn state_settings(state: &State<AppState>) -> Arc<Settings> {
+    state.settings.lock().map(|s| Arc::clone(&s)).unwrap_or_default()
 }
 
 fn store_settings(state: &State<AppState>, settings: Settings) -> Result<(), String> {
@@ -75,7 +85,7 @@ fn store_settings(state: &State<AppState>, settings: Settings) -> Result<(), Str
     settings.save()?;
     *state.settings.lock().map_err(|_| {
         softether_tray_lib::i18n::tr("设置锁被占用", "The settings lock is busy").to_string()
-    })? = settings;
+    })? = Arc::new(settings);
     Ok(())
 }
 
@@ -105,140 +115,131 @@ fn notify(app: &AppHandle, settings: &Settings, title: &str, body: &str) {
 }
 
 fn rebuild_tray(app: &AppHandle, overview: &Overview) -> tauri::Result<()> {
-    let handle = app.clone();
-    let connected = overview.snapshot.as_ref().filter(|s| s.connected);
+    let state = app.state::<AppState>();
+    let english = softether_tray_lib::i18n::is_en();
+    let tr = |zh, en| if english { en } else { zh };
+    let connected_name = overview.snapshot.as_ref().filter(|s| s.connected).map(|s| s.name.as_str());
+    let service_running = overview.service_running;
+    let accounts = Arc::downgrade(&overview.accounts);
+    let tray = app.tray_by_id("main");
 
-    let tooltip = connected
-        .map(|snapshot| {
-            if softether_tray_lib::i18n::is_en() {
-                format!("SoftEther VPN · {} connected", snapshot.name)
-            } else {
-                format!("SoftEther VPN · {} 已连接", snapshot.name)
-            }
-        })
-        .unwrap_or_else(|| {
-            if overview.service_running {
-                softether_tray_lib::i18n::tr("SoftEther VPN · 未连接", "SoftEther VPN · Disconnected")
-                    .to_string()
-            } else {
-                softether_tray_lib::i18n::tr("SoftEther VPN · 服务未启动", "SoftEther VPN · Service stopped")
-                    .to_string()
-            }
+    let account_items: Vec<_> = {
+        let mut last = state.tray_signature.lock().ok();
+        let matching = last.as_deref_mut().and_then(Option::as_mut).filter(|last| {
+            last.english == english
+                && last.service_running == service_running
+                && last.connected_name.as_deref() == connected_name
+                && tray.is_some()
         });
-
-    // 菜单项先算成 (id, label) 列表：签名要拿它们比对，没变就整轮跳过重建
-    let mut account_items: Vec<(String, String)> = Vec::new();
-    if overview.accounts.is_empty() {
-        // 空清单有两种成因，别混成一句：客户端没跑时 accounts 必然为空，
-        // 这时显示「还没有连接配置」是误导，该直接给一个启动服务的入口。
-        if !overview.service_running {
-            account_items.push((
-                "start-service".into(),
-                softether_tray_lib::i18n::tr("（服务未启动）点击启动服务", "(Service stopped) Click to start")
-                    .into(),
-            ));
-        } else {
-            account_items.push((
-                "no-account".into(),
-                softether_tray_lib::i18n::tr("（还没有连接配置）", "(No connection profiles)").into(),
-            ));
+        // 清单缓存命中时直接比指针；清单更新后仅比较菜单实际显示的字段。
+        if matching.as_ref().is_some_and(|last| last.accounts.ptr_eq(&accounts)) {
+            return Ok(());
         }
-    }
-    let mut seen = HashSet::new();
-    for account in &overview.accounts {
-        if !seen.insert(account.name.clone()) {
-            continue;
-        }
-        let is_up = softether_tray_lib::softether::status_is_connected(&account.status);
-        let label = if is_up {
-            if softether_tray_lib::i18n::is_en() {
-                format!("Disconnect {}", account.name)
-            } else {
-                format!("断开 {}", account.name)
+        let mut seen = HashSet::new();
+        let items: Vec<_> = overview.accounts
+            .iter()
+            .filter(|account| seen.insert(account.name.as_str()))
+            .map(|account| (account.name.as_str(), softether::status_is_connected(&account.status)))
+            .collect();
+        if let Some(last) = matching {
+            if last.items.iter().map(|(name, up)| (name.as_str(), *up)).eq(items.iter().copied()) {
+                last.accounts = accounts;
+                return Ok(());
             }
-        } else if softether_tray_lib::i18n::is_en() {
-            format!("Connect {}", account.name)
-        } else {
-            format!("连接 {}", account.name)
-        };
-        let id = if is_up { format!("disconnect:{}", account.name) } else { format!("connect:{}", account.name) };
-        account_items.push((id, label));
-    }
+        }
+        items
+    };
 
-    // tooltip、账户项就是菜单的全部可变内容；语言变化也必须触发重建
-    let signature = format!(
-        "{}\n{tooltip}\n{}",
-        softether_tray_lib::i18n::current(),
-        account_items.iter().map(|(id, label)| format!("{id}={label}")).collect::<Vec<_>>().join("\n")
-    );
-    let unchanged = app
-        .state::<AppState>()
-        .tray_signature
-        .lock()
-        .map(|last| last.as_deref() == Some(signature.as_str()))
-        .unwrap_or(false);
-    if unchanged && handle.tray_by_id("main").is_some() {
-        return Ok(());
-    }
+    let tooltip = match connected_name {
+        Some(name) => Cow::Owned(format!("SoftEther VPN · {name} {}", tr("已连接", "connected"))),
+        None if service_running => Cow::Borrowed(tr("SoftEther VPN · 未连接", "SoftEther VPN · Disconnected")),
+        None => Cow::Borrowed(tr("SoftEther VPN · 服务未启动", "SoftEther VPN · Service stopped")),
+    };
 
     let open = MenuItem::with_id(
-        &handle,
+        app,
         "open",
-        softether_tray_lib::i18n::tr("打开 SoftEther Tray", "Open SoftEther Tray"),
+        tr("打开 SoftEther Tray", "Open SoftEther Tray"),
         true,
         None::<&str>,
     )?;
-    let separator = || PredefinedMenuItem::separator(&handle);
+    let separator = || PredefinedMenuItem::separator(app);
     let diag = MenuItem::with_id(
-        &handle,
+        app,
         "diag",
-        softether_tray_lib::i18n::tr("网络诊断…", "Network diagnostics…"),
+        tr("网络诊断…", "Network diagnostics…"),
         true,
         None::<&str>,
     )?;
     let quit = MenuItem::with_id(
-        &handle,
+        app,
         "quit",
-        softether_tray_lib::i18n::tr("退出 SoftEther Tray", "Quit SoftEther Tray"),
+        tr("退出 SoftEther Tray", "Quit SoftEther Tray"),
         true,
         None::<&str>,
     )?;
 
-    let mut items: Vec<Box<dyn tauri::menu::IsMenuItem<tauri::Wry>>> = Vec::new();
+    let mut items: Vec<Box<dyn tauri::menu::IsMenuItem<tauri::Wry>>> =
+        Vec::with_capacity(5 + account_items.len().max(1));
     items.push(Box::new(open));
     items.push(Box::new(separator()?));
-    for (id, label) in account_items {
-        items.push(Box::new(MenuItem::with_id(&handle, id, label, true, None::<&str>)?));
+    if account_items.is_empty() {
+        let (id, label) = if service_running {
+            ("no-account", tr("（还没有连接配置）", "(No connection profiles)"))
+        } else {
+            ("start-service", tr("（服务未启动）点击启动服务", "(Service stopped) Click to start"))
+        };
+        items.push(Box::new(MenuItem::with_id(app, id, label, true, None::<&str>)?));
+    }
+    for &(name, up) in &account_items {
+        let (action, label) = if up {
+            ("disconnect", tr("断开", "Disconnect"))
+        } else {
+            ("connect", tr("连接", "Connect"))
+        };
+        items.push(Box::new(MenuItem::with_id(
+            app,
+            format!("{action}:{name}"),
+            format!("{label} {name}"),
+            true,
+            None::<&str>,
+        )?));
     }
     items.push(Box::new(separator()?));
     items.push(Box::new(diag));
     items.push(Box::new(quit));
     let refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = items.iter().map(|item| item.as_ref()).collect();
-    let menu = Menu::with_items(&handle, &refs)?;
+    let menu = Menu::with_items(app, &refs)?;
 
-    if let Some(tray) = handle.tray_by_id("main") {
+    if let Some(tray) = tray.or_else(|| app.tray_by_id("main")) {
         tray.set_menu(Some(menu))?;
-        tray.set_tooltip(Some(&tooltip))?;
+        tray.set_tooltip(Some(tooltip.as_ref()))?;
     } else {
         let mut builder = TrayIconBuilder::with_id("main")
             .menu(&menu)
             .show_menu_on_left_click(false)
-            .tooltip(&tooltip)
+            .tooltip(tooltip.as_ref())
             .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
             .on_tray_icon_event(|tray, event| {
                 if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                     show_window(tray.app_handle());
                 }
             });
-        if let Some(icon) = handle.default_window_icon() {
+        if let Some(icon) = app.default_window_icon() {
             builder = builder.icon(icon.clone());
         }
-        builder.build(&handle)?;
+        builder.build(app)?;
     }
 
     // 只有真建成功才记签名，失败的下一次调用要能重试
-    if let Ok(mut last) = app.state::<AppState>().tray_signature.lock() {
-        *last = Some(signature);
+    if let Ok(mut last) = state.tray_signature.lock() {
+        *last = Some(TraySignature {
+            english,
+            service_running,
+            connected_name: connected_name.map(str::to_owned),
+            accounts,
+            items: account_items.into_iter().map(|(name, up)| (name.to_owned(), up)).collect(),
+        });
     }
     Ok(())
 }
@@ -1242,7 +1243,7 @@ async fn refresh(app: AppHandle, fresh: Option<bool>) -> Result<Overview, String
 }
 
 #[tauri::command]
-async fn get_settings(app: AppHandle) -> Settings {
+async fn get_settings(app: AppHandle) -> Arc<Settings> {
     state_settings(&app.state::<AppState>())
 }
 
@@ -1361,7 +1362,7 @@ async fn account_sources(app: AppHandle) -> Result<Vec<AccountSource>, String> {
         .ok()
         .map(|resolved| softether_tray_lib::settings::path_display(&resolved.dir));
 
-        softether_tray_lib::client_dir::candidates(settings.vpn_dir.as_deref())
+        client_dir::account_candidates(settings.vpn_dir.as_deref())
             .into_iter()
             .map(|candidate| AccountSource {
                 accounts: softether_tray_lib::client_dir::account_count(std::path::Path::new(
@@ -1395,7 +1396,7 @@ static CLAIM_TRIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 fn ensure_config_readable(dir: &str) {
     let path = std::path::Path::new(dir).join("vpn_client.config");
     // 能读就什么都不做；文件不存在说明客户端还没跑过，也没得改
-    if std::fs::read(&path).is_ok() || !path.exists() {
+    if std::fs::File::open(&path).and_then(|mut file| file.read(&mut [0])).is_ok() || !path.exists() {
         return;
     }
     if CLAIM_TRIED.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -1438,7 +1439,7 @@ async fn client_account_groups(app: AppHandle) -> Result<Vec<ClientAccountGroup>
         .ok()
         .map(|resolved| softether_tray_lib::settings::path_display(&resolved.dir));
 
-        softether_tray_lib::client_dir::candidates(settings.vpn_dir.as_deref())
+        client_dir::account_candidates(settings.vpn_dir.as_deref())
             .into_iter()
             // 文件不全或目录不可写的客户端，配置读了也不可信
             .filter(|candidate| candidate.usable)
@@ -1503,7 +1504,7 @@ async fn connect_in_client(
             if vpn::service_running() {
                 vpn::stop_service(&settings, Some(60))?;
             }
-            let mut next = settings;
+            let mut next = (*settings).clone();
             apply_client_choice(&mut next, &dir, source.as_deref());
             validate_client_choice(&next)?;
             store_settings(&app.state::<AppState>(), next)?;
@@ -1550,7 +1551,7 @@ async fn switch_client_dir(
     if was_running {
         vpn::stop_service(&settings, Some(60))?;
     }
-    let mut next = settings;
+    let mut next = (*settings).clone();
     apply_client_choice(&mut next, &dir, source.as_deref());
     validate_client_choice(&next)?;
     store_settings(&app.state::<AppState>(), next)?;
@@ -1636,7 +1637,7 @@ async fn delete_account(app: AppHandle, name: String) -> Result<Overview, String
     let state = app.state::<AppState>();
     let settings = state_settings(&state);
     if settings.active_account.as_deref() == Some(name.as_str()) {
-        let mut updated = settings.clone();
+        let mut updated = (*settings).clone();
         updated.active_account = None;
         store_settings(&state, updated)?;
     }
@@ -1645,7 +1646,7 @@ async fn delete_account(app: AppHandle, name: String) -> Result<Overview, String
 }
 
 #[tauri::command]
-async fn create_nic(app: AppHandle, name: String) -> Result<Vec<NicInfo>, String> {
+async fn create_nic(app: AppHandle, name: String) -> Result<Arc<Vec<NicInfo>>, String> {
     let _guard = begin_operation()?;
     let settings = state_settings(&app.state::<AppState>());
     accounts::create_nic(&settings, &name)?;
@@ -1654,7 +1655,7 @@ async fn create_nic(app: AppHandle, name: String) -> Result<Vec<NicInfo>, String
 
 /// 删除虚拟网卡。用它的连接配置会失去网卡，必须先让用户确认（前端负责）。
 #[tauri::command]
-async fn delete_nic(app: AppHandle, name: String) -> Result<Vec<NicInfo>, String> {
+async fn delete_nic(app: AppHandle, name: String) -> Result<Arc<Vec<NicInfo>>, String> {
     let _guard = begin_operation()?;
     let settings = state_settings(&app.state::<AppState>());
     accounts::delete_nic(&settings, &name)?;
@@ -1669,7 +1670,7 @@ async fn set_nic_enabled(
     app: AppHandle,
     name: String,
     enabled: bool,
-) -> Result<Vec<NicInfo>, String> {
+) -> Result<Arc<Vec<NicInfo>>, String> {
     let _guard = begin_operation()?;
     let settings = state_settings(&app.state::<AppState>());
     accounts::set_nic_enabled(&settings, &name, enabled)?;
@@ -2111,7 +2112,7 @@ fn main() {
                 .build(),
         )
         .manage(AppState {
-            settings: Mutex::new(initial),
+            settings: Mutex::new(Arc::new(initial)),
             tray_signature: Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![

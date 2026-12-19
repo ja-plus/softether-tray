@@ -9,26 +9,32 @@ const props = defineProps<{
 
 const WIDTH = 240
 const HEIGHT = 34
+const MAX_POINTS = 40
+const pointCount = computed(() => Math.min(props.values.length, MAX_POINTS))
 
 const path = computed(() => {
-  const values = props.values.slice(-40)
-  if (values.length < 2) return ''
-  const max = Math.max(...values, 1)
-  const step = WIDTH / Math.max(values.length - 1, 1)
-  return values
-    .map((value, index) => {
-      const x = index * step
-      const y = HEIGHT - (value / max) * (HEIGHT - 4) - 2
-      return `${index === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`
-    })
-    .join(' ')
+  const values = props.values
+  const count = pointCount.value
+  if (count < 2) return ''
+  const start = values.length - count
+  let max = 1
+  for (let index = start; index < values.length; index++) {
+    max = Math.max(max, values[index])
+  }
+  const step = WIDTH / (count - 1)
+  let line = ''
+  for (let index = 0; index < count; index++) {
+    const x = index * step
+    const y = HEIGHT - (values[start + index] / max) * (HEIGHT - 4) - 2
+    line += `${index === 0 ? 'M' : ' L'}${x.toFixed(1)} ${y.toFixed(1)}`
+  }
+  return line
 })
 
 const area = computed(() => {
   if (!path.value) return ''
-  const values = props.values.slice(-40)
-  const step = WIDTH / Math.max(values.length - 1, 1)
-  const lastX = (values.length - 1) * step
+  const lastIndex = pointCount.value - 1
+  const lastX = lastIndex * (WIDTH / lastIndex)
   return `${path.value} L${lastX.toFixed(1)} ${HEIGHT} L0 ${HEIGHT} Z`
 })
 </script>

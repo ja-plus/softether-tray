@@ -15,6 +15,8 @@
 //! 每次扫码都有明确的目录数和深度上限，避免在几十万文件的 home 下扫出天际。
 
 use serde::{Deserialize, Serialize};
+use std::fs::File;
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use crate::settings::{dirs_home, path_display};
@@ -103,6 +105,10 @@ pub struct ClientCandidate {
 /// 版本通过跑一次 `vpncmd` 拿。这是唯一可信的来源——目录里没有版本文件，
 /// 而且用户可能把 4.44 和 5.0 混着装。跑失败不影响整体判定，只是没有版本号。
 pub fn inspect(dir: &Path, source: ClientSource) -> ClientCandidate {
+    inspect_candidate(dir, source, true)
+}
+
+fn inspect_candidate(dir: &Path, source: ClientSource, probe_versions: bool) -> ClientCandidate {
     let mut missing: Vec<&str> = Vec::new();
     for name in REQUIRED_FILES.iter().chain(REQUIRED_DATA.iter()) {
         if !dir.join(name).is_file() {
@@ -135,7 +141,7 @@ pub fn inspect(dir: &Path, source: ClientSource) -> ClientCandidate {
         source,
         usable,
         problem,
-        version: if missing.is_empty() { probe_version(dir) } else { None },
+        version: if probe_versions && missing.is_empty() { probe_version(dir) } else { None },
         writable,
     }
 }
@@ -178,6 +184,21 @@ pub struct StaticAccount {
     pub has_password: bool,
 }
 
+/// 复用行缓冲区；保留旧版对 CRLF 和无效 UTF-8 的兼容。
+fn read_config_lines(dir: &Path, mut visit: impl FnMut(&str)) -> io::Result<()> {
+    let mut reader = BufReader::new(File::open(dir.join("vpn_client.config"))?);
+    let mut line = Vec::new();
+    while reader.read_until(b'\n', &mut line)? != 0 {
+        let line_bytes = match line.strip_suffix(b"\n") {
+            Some(line) => line.strip_suffix(b"\r").unwrap_or(line),
+            None => &line,
+        };
+        visit(&String::from_utf8_lossy(line_bytes));
+        line.clear();
+    }
+    Ok(())
+}
+
 /// 解析一个客户端目录里的全部连接配置。
 ///
 /// 配置是一个带缩进的声明式文本，结构为
@@ -185,13 +206,9 @@ pub struct StaticAccount {
 /// 这里不做通用解析器，只按行抓需要的几个键——格式由客户端自己维护，
 /// 万一哪天变了，最坏结果是列表少一项，不会把别的功能带崩。
 pub fn accounts_in(dir: &Path) -> Vec<StaticAccount> {
-    let Ok(bytes) = std::fs::read(dir.join("vpn_client.config")) else {
-        return Vec::new();
-    };
-    let text = String::from_utf8_lossy(&bytes);
     let mut out: Vec<StaticAccount> = Vec::new();
 
-    for line in text.lines() {
+    let result = read_config_lines(dir, |line| {
         let line = line.trim();
         // `declare AccountList` 也以 "declare Account" 开头，必须要求后面全是数字
         if let Some(rest) = line.strip_prefix("declare Account") {
@@ -204,11 +221,11 @@ pub fn accounts_in(dir: &Path) -> Vec<StaticAccount> {
                     nic: String::new(),
                     has_password: false,
                 });
-                continue;
+                return;
             }
         }
-        let Some(current) = out.last_mut() else { continue };
-        let Some((kind, body)) = line.split_once(' ') else { continue };
+        let Some(current) = out.last_mut() else { return };
+        let Some((kind, body)) = line.split_once(' ') else { return };
         let body = body.trim();
         match (kind, body.split_once(' ')) {
             ("string", Some(("AccountName", value))) => current.name = value.trim().to_string(),
@@ -224,6 +241,9 @@ pub fn accounts_in(dir: &Path) -> Vec<StaticAccount> {
             }
             _ => {}
         }
+    });
+    if result.is_err() {
+        return Vec::new();
     }
     // 名字为空的块是残缺配置，不列出来
     out.retain(|account| !account.name.is_empty());
@@ -236,13 +256,13 @@ pub fn accounts_in(dir: &Path) -> Vec<StaticAccount> {
 /// 同一时刻只有一个客户端实例在跑，其它目录的账号只能用静态方式看。
 /// 这个数只用来在界面上回答"账号在哪一份客户端里"，不参与任何连接逻辑。
 pub fn account_count(dir: &Path) -> usize {
-    let Ok(bytes) = std::fs::read(dir.join("vpn_client.config")) else {
-        return 0;
-    };
-    let text = String::from_utf8_lossy(&bytes);
-    text.lines()
-        .filter(|line| line.trim_start().starts_with("string AccountName "))
-        .count()
+    let mut count = 0;
+    read_config_lines(dir, |line| {
+        if line.trim_start().starts_with("string AccountName ") {
+            count += 1;
+        }
+    })
+    .map_or(0, |()| count)
 }
 
 /// 找到 `string AccountName <名字>` 所在行的下标（值允许含空格）。
@@ -689,17 +709,16 @@ fn walk(dir: &Path, depth: usize, state: &mut ScanState, found: &mut Vec<PathBuf
         if !state.spend() {
             return;
         }
-        let path = entry.path();
         // 不跟随符号链接，否则 ~/Downloads -> /mnt/big 会把整个外置盘拖进来
         let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
         if !is_dir {
             continue;
         }
-        let name = entry.file_name().to_string_lossy().to_string();
+        let name = entry.file_name();
         if SKIP_DIRS.iter().any(|skip| name == *skip) {
             continue;
         }
-        walk(&path, depth + 1, state, found);
+        walk(&entry.path(), depth + 1, state, found);
     }
 }
 
@@ -756,21 +775,25 @@ fn all_scan_roots() -> Vec<PathBuf> {
 /// 顺序即优先级：内置在前（版本确定），扫到的按发现顺序，自定义单独标记。
 /// 同一路径只出现一次——用户指定的目录恰好也是扫到的那个时，以后者身份展示。
 pub fn candidates(custom_dir: Option<&str>) -> Vec<ClientCandidate> {
+    discover_candidates(custom_dir, true)
+}
+
+/// 账户列表只用目录和可用性，无需为每个候选启动 vpncmd 探测版本。
+pub fn account_candidates(custom_dir: Option<&str>) -> Vec<ClientCandidate> {
+    discover_candidates(custom_dir, false)
+}
+
+fn discover_candidates(custom_dir: Option<&str>, probe_versions: bool) -> Vec<ClientCandidate> {
     let mut out: Vec<ClientCandidate> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
 
     // 内置项按"实际会用的那个目录"展示：只读 /usr 上用的是同步出来的副本，
     // 判定原始目录会把一个完全能用的客户端标成"缺失"。
     if PathBuf::from(BUNDLED_CLIENT_DIR).is_dir() {
-        if let Some(dir) = bundled_client_dir() {
-            let candidate = inspect(&dir, ClientSource::Bundled);
-            seen.push(candidate.dir.clone());
-            out.push(candidate);
-        } else {
-            let candidate = inspect(&PathBuf::from(BUNDLED_CLIENT_DIR), ClientSource::Bundled);
-            seen.push(candidate.dir.clone());
-            out.push(candidate);
-        }
+        let dir = bundled_client_dir().unwrap_or_else(|| PathBuf::from(BUNDLED_CLIENT_DIR));
+        let candidate = inspect_candidate(&dir, ClientSource::Bundled, probe_versions);
+        seen.push(candidate.dir.clone());
+        out.push(candidate);
     }
 
     let roots = all_scan_roots();
@@ -780,7 +803,7 @@ pub fn candidates(custom_dir: Option<&str>) -> Vec<ClientCandidate> {
             continue;
         }
         seen.push(display);
-        out.push(inspect(&dir, ClientSource::Detected));
+        out.push(inspect_candidate(&dir, ClientSource::Detected, probe_versions));
     }
 
     // 用户指定的目录哪怕文件不全也要列出来 —— 否则用户填错了看不到反馈，
@@ -789,7 +812,7 @@ pub fn candidates(custom_dir: Option<&str>) -> Vec<ClientCandidate> {
         let path = PathBuf::from(custom);
         let display = path_display(&path);
         if !seen.contains(&display) {
-            let mut candidate = inspect(&path, ClientSource::Custom);
+            let mut candidate = inspect_candidate(&path, ClientSource::Custom, probe_versions);
             // 目录压根不存在时，inspect 会说"缺少 vpnclient、vpncmd、hamcore.se2"，
             // 但那不是缺文件，是路径错了，得说清楚。
             if !path.is_dir() {
@@ -980,6 +1003,26 @@ mod tests {
         let _ = std::fs::create_dir_all(&empty);
         assert_eq!(account_count(&empty), 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn profile_readers_allow_invalid_utf8_and_an_unterminated_final_line() {
+        let dir = std::env::temp_dir().join(format!("softether-tray-stream-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("vpn_client.config"),
+            b"declare Account0\r\n\tstring AccountName work\xff\r\n\tuint Port 443\r\n\
+              declare Account1\n\tstring AccountName home",
+        )
+        .unwrap();
+
+        assert_eq!(account_count(&dir), 2);
+        let accounts = accounts_in(&dir);
+        assert_eq!(accounts.len(), 2);
+        assert_eq!(accounts[0].name, "work\u{fffd}");
+        assert_eq!(accounts[0].port, 443);
+        assert_eq!(accounts[1].name, "home");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -339,16 +339,17 @@ fn major_candidates(into: &mut Vec<PathBuf>) {
 }
 
 pub fn vpncmd_path(settings: &Settings) -> Option<PathBuf> {
-    if let Some(explicit) = &settings.vpncmd_path {
-        let path = PathBuf::from(explicit);
-        if path.is_file() {
-            return Some(path);
-        }
+    if let Some(path) = explicit_vpncmd_path(settings) {
+        return Some(path);
     }
     if let Some(dir) = find_vpn_dir(settings) {
         return Some(dir.join("vpncmd"));
     }
     which("vpncmd")
+}
+
+pub(crate) fn explicit_vpncmd_path(settings: &Settings) -> Option<PathBuf> {
+    settings.vpncmd_path.as_ref().map(PathBuf::from).filter(|path| path.is_file())
 }
 
 pub fn vpnclient_path(settings: &Settings) -> Option<PathBuf> {
@@ -484,7 +485,8 @@ fn build_vpncmd(settings: &Settings, auth: VpncmdAuth, args: &[&str]) -> Result<
 
 /// stdout 优先、stderr 追加，退出码一并带出。
 fn collect_output(output: std::process::Output) -> VpncmdOutput {
-    let mut text = String::from_utf8_lossy(&output.stdout).to_string();
+    let mut text = String::from_utf8(output.stdout)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
     let stderr = String::from_utf8_lossy(&output.stderr);
     if !stderr.trim().is_empty() {
         text.push('\n');
@@ -770,12 +772,9 @@ fn parse_ipv4_addresses(output: &str) -> Vec<(String, String)> {
         .lines()
         .filter(|line| line.contains(" inet "))
         .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            let name = fields.get(1)?;
-            let addr = fields
-                .iter()
-                .position(|field| *field == "inet")
-                .and_then(|at| fields.get(at + 1))?;
+            let mut fields = line.split_whitespace();
+            let name = fields.clone().nth(1)?;
+            let addr = fields.find(|field| *field == "inet").and_then(|_| fields.next())?;
             Some((name.to_string(), addr.to_string()))
         })
         .collect()
