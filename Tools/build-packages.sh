@@ -38,11 +38,13 @@ mkdir -p \
     "$PAYLOAD/usr/lib/softether-tray/client" \
     "$PAYLOAD/usr/libexec/softether-tray" \
     "$PAYLOAD/usr/share/applications" \
+    "$PAYLOAD/usr/share/pixmaps" \
     "$PAYLOAD/usr/share/doc/softether-tray" \
     "$PAYLOAD/usr/share/icons/hicolor/32x32/apps" \
     "$PAYLOAD/usr/share/icons/hicolor/128x128/apps" \
     "$PAYLOAD/usr/share/icons/hicolor/256x256/apps" \
     "$PAYLOAD/usr/share/icons/hicolor/512x512/apps" \
+    "$PAYLOAD/usr/share/icons/hicolor/scalable/apps" \
     "$PAYLOAD/usr/share/polkit-1/actions" \
     "$PAYLOAD/etc/polkit-1/rules.d"
 
@@ -61,6 +63,10 @@ install -m 0644 src-tauri/icons/32x32.png "$PAYLOAD/usr/share/icons/hicolor/32x3
 install -m 0644 src-tauri/icons/128x128.png "$PAYLOAD/usr/share/icons/hicolor/128x128/apps/$PKG.png"
 install -m 0644 src-tauri/icons/128x128@2x.png "$PAYLOAD/usr/share/icons/hicolor/256x256/apps/$PKG.png"
 install -m 0644 src-tauri/icons/icon.png "$PAYLOAD/usr/share/icons/hicolor/512x512/apps/$PKG.png"
+# Desktop environments resolve Icon=soft-ether-tray from the desktop file.
+# Keep an alias for the executable/app-id name for older desktop caches.
+install -m 0644 src-tauri/icons/icon.png "$PAYLOAD/usr/share/icons/hicolor/512x512/apps/softether-tray.png"
+install -m 0644 src-tauri/icons/icon.png "$PAYLOAD/usr/share/pixmaps/soft-ether-tray.png"
 
 COMMENT="SoftEther VPN 客户端托盘 GUI"
 sed \
@@ -141,6 +147,8 @@ cp -a "$PAYLOAD/." %{buildroot}/
 %dir /usr/share/icons/hicolor/256x256/apps
 %dir /usr/share/icons/hicolor/512x512
 %dir /usr/share/icons/hicolor/512x512/apps
+%dir /usr/share/icons/hicolor/scalable
+%dir /usr/share/icons/hicolor/scalable/apps
 %dir /usr/share/polkit-1
 %dir /usr/share/polkit-1/actions
 %dir /etc/polkit-1
@@ -152,6 +160,7 @@ cp -a "$PAYLOAD/." %{buildroot}/
 /usr/lib/softether-tray/client/lang.config
 /usr/libexec/softether-tray/softether-tray-net
 /usr/share/applications/soft-ether-tray.desktop
+/usr/share/pixmaps/soft-ether-tray.png
 /usr/share/doc/softether-tray/SoftEther-LICENSE.txt
 /usr/share/doc/softether-tray/CPUI-LICENSE.txt
 /usr/share/doc/softether-tray/CPUI-NOTICE.txt
@@ -159,6 +168,7 @@ cp -a "$PAYLOAD/." %{buildroot}/
 /usr/share/icons/hicolor/128x128/apps/$PKG.png
 /usr/share/icons/hicolor/256x256/apps/$PKG.png
 /usr/share/icons/hicolor/512x512/apps/$PKG.png
+/usr/share/icons/hicolor/512x512/apps/softether-tray.png
 /usr/share/polkit-1/actions/cn.softether.tray.net.policy
 %config(noreplace) /etc/polkit-1/rules.d/50-softether-tray.rules
 

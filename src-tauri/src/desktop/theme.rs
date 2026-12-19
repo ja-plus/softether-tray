@@ -13,6 +13,10 @@ pub fn window_icon() -> Bitmap {
     Bitmap::from_png(WINDOW_ICON_PNG).unwrap_or_else(|_| icon_bitmap())
 }
 
+pub fn titlebar_icon() -> Bitmap {
+    Bitmap::from_png(ICON_PNG).unwrap_or_else(|_| fallback_icon())
+}
+
 fn fallback_icon() -> Bitmap {
     let mut rgba = Vec::with_capacity(32 * 32 * 4);
     for y in 0..32 {
@@ -46,16 +50,19 @@ pub fn normalize_style(value: &str) -> &'static str {
 }
 
 fn win11() -> Theme {
-    let base = Theme::light().with_accent(Color::hex(0x0067c0)).with_radius(5.0);
+    let base = Theme::light()
+        .with_accent(Color::hex(0x0067c0))
+        .with_radius(8.0)
+        .with_font_size(14.0);
     Theme {
-        background: Color::hex(0xf3f3f3),
+        background: Color::hex(0xf7f9fc),
         foreground: Color::hex(0x1b1b1b),
         surface: Color::hex(0xffffff),
-        muted: Color::hex(0xf5f5f5),
+        muted: Color::hex(0xf1f4f8),
         muted_foreground: Color::hex(0x5c5c5c),
-        border: Color::hex(0xe5e5e5),
+        border: Color::hex(0xe1e7ef),
         border_strong: Color::hex(0xc8c8c8),
-        secondary: Color::hex(0xebebeb),
+        secondary: Color::hex(0xe8eef7),
         success: Color::hex(0x0f7b0f),
         warning: Color::hex(0x9d5d00),
         danger: Color::hex(0xc42b1c),

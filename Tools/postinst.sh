@@ -39,5 +39,15 @@ if command -v systemctl >/dev/null 2>&1; then
     systemctl try-restart polkit >/dev/null 2>&1 || true
 fi
 
+# Refresh the icon cache when the desktop environment provides it. Without
+# this, some Deepin installations keep showing the generic executable icon
+# until the next desktop session.
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
+fi
+
 echo "softether-tray: 内置 SoftEther 客户端已就位（$CLIENT_DIR）"
 exit 0

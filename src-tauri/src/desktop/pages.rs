@@ -9,7 +9,7 @@ mod profiles;
 mod routes;
 mod settings;
 
-use cpui::{Color, IconName, Style, Tone, Ui};
+use cpui::{IconName, Style, Tone, Ui};
 
 use crate::desktop::ops;
 use softether_tray_lib::client_dir::ClientSource;
@@ -19,7 +19,7 @@ use super::strings::t;
 use super::theme;
 use super::widgets;
 
-const SIDEBAR_WIDTH: f32 = 190.0;
+const SIDEBAR_WIDTH: f32 = 214.0;
 
 impl TrayApp {
     pub fn render_titlebar(&mut self, ui: &mut Ui<'_>) {
@@ -48,11 +48,12 @@ impl TrayApp {
             None => "SoftEther Tray".to_owned(),
         };
 
+        let titlebar_icon = theme::titlebar_icon();
         ui.row()
             .w_fill()
-            .h(38)
-            .px(12)
-            .gap(8)
+            .h(46)
+            .px(16)
+            .gap(10)
             .items_center()
             .bg(bg)
             .drag_window()
@@ -84,16 +85,16 @@ impl TrayApp {
                 } else {
                     ui.container(
                         Style::row()
-                            .size(22, 22)
-                            .rounded(6)
-                            .bg(Color::hex(0x2a2a2a))
+                            .size(28, 28)
+                            .rounded(8)
+                            .bg(theme_now.accent)
                             .items_center()
                             .justify_center(),
                     )
                     .children(|ui| {
-                        ui.icon(IconName::LockKeyhole)
-                            .size(13)
-                            .text_color(Color::hex(0xffffff));
+                        ui.image(&titlebar_icon)
+                            .size(20, 20)
+                            .alt("SoftEther Tray");
                     });
                     ui.text(&status).text_sm().font_medium().truncate();
                     ui.spacer();
@@ -207,9 +208,9 @@ impl TrayApp {
         ui.scroll().fill().children(|ui| {
             ui.column()
                 .w_fill()
-                .px(20)
-                .py(18)
-                .gap(12)
+                .px(28)
+                .py(24)
+                .gap(16)
                 .children(|ui| match self.page {
                     Page::Overview => self.page_overview(ui),
                     Page::Profiles => self.page_profiles(ui),

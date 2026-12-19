@@ -460,11 +460,15 @@ pub fn window_options(settings: &Settings) -> Options {
         Locale::zh_cn()
     };
     Options::new("SoftEther Tray")
+        // Match the former Tauri window's CSS viewport. CPUI sizes are logical
+        // pixels, so this remains 1120x880 on HiDPI displays as well.
         .size(1120, 880)
         .min_size(900, 640)
         .decorations(false)
         .centered()
-        .app_id("cn.softether.tray")
+        // Match soft-ether-tray.desktop so the compositor can associate the
+        // window with the installed desktop icon instead of a generic app.
+        .app_id("soft-ether-tray")
         .appearance(Appearance::Light)
         .icon(theme::window_icon())
         .locale(locale)
