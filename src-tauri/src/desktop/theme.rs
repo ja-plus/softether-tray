@@ -66,7 +66,6 @@ fn win11() -> Theme {
         success: Color::hex(0x0f7b0f),
         warning: Color::hex(0x9d5d00),
         danger: Color::hex(0xc42b1c),
-        accent_foreground: Color::hex(0xffffff),
         ..base
     }
 }
@@ -89,7 +88,6 @@ fn deepin() -> Theme {
         success: Color::hex(0x16a34a),
         warning: Color::hex(0xd97706),
         danger: Color::hex(0xe5484d),
-        accent_foreground: Color::hex(0xffffff),
         ..base
     }
 }
