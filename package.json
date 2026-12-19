@@ -1,11 +1,10 @@
 {
   "name": "softether-tray",
-  "version": "0.5.3",
+  "version": "0.5.5",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.29.0",
   "scripts": {
-    "preinstall": "node scripts/ensure-pnpm.mjs",
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",

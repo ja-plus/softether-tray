@@ -1,6 +1,6 @@
 [package]
 name = "softether-tray"
-version = "0.5.3"
+version = "0.5.5"
 description = "A Linux tray client for SoftEther VPN"
 edition = "2021"
 rust-version = "1.77.2"
@@ -14,12 +14,7 @@ path = "src/lib.rs"
 name = "softether-tray"
 path = "src/main.rs"
 
-# 应用内自动更新默认不编译：星火商店不允许应用绕过商店自行下载安装更新，
-# 上架的包必须不带这个行为。需要时用 --features updater 构建。
-[features]
-default = []
-updater = []
-
+# 应用内自动更新不包含在仓库中：星火商店不允许应用绕过商店自行下载安装更新。
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

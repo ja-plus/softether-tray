@@ -1,7 +1,7 @@
 import { h, type FunctionalComponent } from 'vue'
 
 /**
- * 本地图标集（数据来自 Lucide，ISC 许可）。
+ * 本地图标集（数据来自 Lucide，ISC 许可，许可证全文见 vendor/lucide/LICENSE）。
  *
  * 只保留应用实际用到的图标，直接输出 SVG 节点，不再为了每个图标引入
  * lucide-vue-next 的运行时组件包装和依赖。
@@ -17,7 +17,6 @@ const ICONS: Record<string, IconNode> = {
   Activity: [["path",{"d":"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"}]],
   ArrowRight: [["path",{"d":"M5 12h14"}],["path",{"d":"m12 5 7 7-7 7"}]],
   ArrowRightLeft: [["path",{"d":"m16 3 4 4-4 4"}],["path",{"d":"M20 7H4"}],["path",{"d":"m8 21-4-4 4-4"}],["path",{"d":"M4 17h16"}]],
-  ArrowUp: [["path",{"d":"m5 12 7-7 7 7"}],["path",{"d":"M12 19V5"}]],
   Bell: [["path",{"d":"M10.268 21a2 2 0 0 0 3.464 0"}],["path",{"d":"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"}]],
   Check: [["path",{"d":"M20 6 9 17l-5-5"}]],
   ChevronDown: [["path",{"d":"m6 9 6 6 6-6"}]],
@@ -79,7 +78,6 @@ function createIcon(name: string, nodes: IconNode): FunctionalComponent<IconProp
 export const Activity = createIcon('Activity', ICONS.Activity)
 export const ArrowRight = createIcon('ArrowRight', ICONS.ArrowRight)
 export const ArrowRightLeft = createIcon('ArrowRightLeft', ICONS.ArrowRightLeft)
-export const ArrowUp = createIcon('ArrowUp', ICONS.ArrowUp)
 export const Bell = createIcon('Bell', ICONS.Bell)
 export const Check = createIcon('Check', ICONS.Check)
 export const ChevronDown = createIcon('ChevronDown', ICONS.ChevronDown)

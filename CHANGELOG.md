@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-19
+
+### Changed
+
+- The main window is now created on demand instead of at startup, so launching hidden to the tray (`--hidden`) no longer starts WebKit processes at all (about 385 MB less resident memory while hidden at startup).
+- WebKitGTK's DMA-BUF renderer is disabled by default (still overridable with `WEBKIT_DISABLE_DMABUF_RENDERER`), and capabilities the UI never uses (WebGL, media playback, WebRTC, HTML5 database, offline cache, DNS prefetch) are turned off. The web process drops from roughly 240 MB to 135 MB RSS while the window is open.
+- After the web view is destroyed while hidden, the leftover WebKit network process is terminated too and freed heap pages are returned to the system.
+- The delayed web-view destroy timer now uses one persistent thread instead of spawning a sleeping thread for every hide/show cycle.
+- Overview, settings, and other whole-object UI state use shallow references so periodic refreshes do not allocate deep reactive proxies for every nested field.
+
+## [0.5.4] - 2026-12-19
+
+### Changed
+
+- The desktop entry is now installed as `soft-ether-tray.desktop` with a valid `Categories=Network;` entry, matching the package name required by the Spark Store. The package metadata now sets a proper maintainer address, homepage, and section.
+- Building from source no longer aborts under npm/yarn; pnpm remains the configured package manager, but the install-time guard was removed.
+
+### Removed
+
+- All remaining in-app updater code and UI, including the hidden startup `check_update` call and update strings, so store packages contain no self-update behavior or network update references at all.
+- The bundled Lucide icon license notice is now included under `/usr/share/doc/softether-tray/Lucide-LICENSE.txt`.
+
+### Fixed
+
+- The release workflow now passes `ASSET` into the Spark Store submission step, so failure summaries no longer abort with `ASSET: unbound variable`.
+
 ## [0.5.3] - 2026-12-17
 
 ### Changed
@@ -158,7 +184,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows 11 (Fluent) and Deepin 25 interface styles.
 - Bundled SoftEther client binaries, polkit policy, and privileged network helper.
 
-[Unreleased]: https://github.com/ja-plus/softether-tray/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/ja-plus/softether-tray/compare/v0.5.5...HEAD
+[0.5.5]: https://github.com/ja-plus/softether-tray/compare/v0.5.4...v0.5.5
+[0.5.4]: https://github.com/ja-plus/softether-tray/compare/v0.5.3...v0.5.4
+[0.5.3]: https://github.com/ja-plus/softether-tray/compare/v0.5.2...v0.5.3
+[0.5.2]: https://github.com/ja-plus/softether-tray/compare/v0.5.1...v0.5.2
+[0.5.1]: https://github.com/ja-plus/softether-tray/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/ja-plus/softether-tray/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/ja-plus/softether-tray/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/ja-plus/softether-tray/compare/v0.3.0...v0.4.0

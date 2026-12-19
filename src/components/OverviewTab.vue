@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { ArrowRight, ArrowRightLeft, Loader2, Plus, RefreshCw, PlugZap, Power } from '../lib/icons'
 import DisconnectIcon from './DisconnectIcon.vue'
@@ -35,7 +35,7 @@ interface RateSample {
   tx: number
 }
 
-const rates = ref<RateSample[]>([])
+const rates = shallowRef<RateSample[]>([])
 const errorText = ref('')
 const now = ref(Date.now())
 /** 手动刷新的忙碌态，与轮询、与操作类 busy 都分开 */

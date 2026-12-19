@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { Pencil, PlugZap, Plus, Power, RefreshCw, Trash2 } from '../lib/icons'
 import AppTooltip from './AppTooltip.vue'
@@ -51,7 +51,7 @@ interface AccountGroup {
 }
 
 /** 各客户端目录的静态清单（服务没跑时也能读到） */
-const rawGroups = ref<ClientAccountGroup[]>([])
+const rawGroups = shallowRef<ClientAccountGroup[]>([])
 
 async function loadGroups() {
   try {

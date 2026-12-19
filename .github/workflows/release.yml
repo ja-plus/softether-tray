@@ -131,6 +131,12 @@ jobs:
             exit 1
           fi
 
+          DESKTOP=$(dpkg-deb -c "$DEB" | awk '$NF == "./usr/share/applications/soft-ether-tray.desktop" { print $NF; quit }')
+          if [ -z "$DESKTOP" ]; then
+            echo "::error::Missing desktop file usr/share/applications/soft-ether-tray.desktop"
+            exit 1
+          fi
+
           ASSET="${PKGNAME}_${VERSION}_${ARCH}.deb"
           cp "$DEB" "$GITHUB_WORKSPACE/$ASSET"
 
@@ -228,6 +234,7 @@ jobs:
           # package, which is exactly what an already-listed app needs.
           SUBMITTER_URL: https://cdn.d.store.deepinos.org.cn/store/tools/spark-store-submitter/spark-store-submitter_1.5.7.5-20250703_amd64.deb
           SUBMITTER_SHA256: bb6a779a5bd95ad5d234f2924060cec847c4acf5061e0be61d9e961b6a3fd56c
+          ASSET: ${{ steps.package.outputs.asset }}
           DEB_PATH: ${{ github.workspace }}/${{ steps.package.outputs.asset }}
         run: |
           set -euo pipefail

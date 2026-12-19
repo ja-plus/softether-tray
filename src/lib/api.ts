@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { applyLocale, t } from './i18n'
 import { showToast } from './toast'
 
@@ -170,8 +170,11 @@ export interface DiagResult {
   rttMaxMs: number | null
 }
 
-export const overview = ref<Overview | null>(null)
-export const settings = ref<Settings | null>(null)
+// 这两个对象每次刷新都是整份替换，界面从不原地改它们内部字段。
+// 用 shallowRef 省掉 Vue 为整个 Overview/Settings 递归创建响应式 Proxy 的
+// 开销：每 2 秒一轮的状态刷新不必反复分配一整批代理对象再交给 GC。
+export const overview = shallowRef<Overview | null>(null)
+export const settings = shallowRef<Settings | null>(null)
 export const busy = ref<string | null>(null)
 /**
  * 正在执行的那次操作到底在干什么（如"正在停止客户端"）。
@@ -530,30 +533,4 @@ export function localizeFlag(value?: string | null): string {
   if (text.startsWith('已启用')) return t('common.enabled') + localizeSuffix(text.slice(3))
   if (text.startsWith('已禁用')) return t('common.disabled') + localizeSuffix(text.slice(3))
   return text
-}
-
-/** 自动更新状态（与 Rust 侧 camelCase 序列化一致） */
-export interface UpdateStatus {
-  currentVersion: string
-  latestVersion: string | null
-  available: boolean
-  downloaded: boolean
-  assetName: string | null
-  assetSize: number
-  error: string | null
-}
-
-/** 查一次 GitHub 最新版本；启动时失败静默处理 */
-export function checkUpdate(): Promise<UpdateStatus> {
-  return invoke<UpdateStatus>('check_update')
-}
-
-/** 下载最新版安装包；resolve 后 downloaded=true 即可提示安装 */
-export function downloadUpdate(): Promise<UpdateStatus> {
-  return invoke<UpdateStatus>('download_update')
-}
-
-/** 安装已下载的包；成功时应用会直接退出，因此这个调用可能不会 resolve */
-export function installUpdate(): Promise<void> {
-  return invoke<void>('install_update')
 }

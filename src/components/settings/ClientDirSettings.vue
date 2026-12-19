@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { Check, ShieldCheck, TriangleAlert } from '../../lib/icons'
 import { confirmDialog } from '../../lib/dialog'
@@ -25,7 +25,7 @@ import { useSettingsDraft } from '../../composables/useSettingsDraft'
 
 const draft = useSettingsDraft()
 
-const candidates = ref<ClientCandidate[]>([])
+const candidates = shallowRef<ClientCandidate[]>([])
 const scanning = ref(false)
 const scanError = ref('')
 /** 用户手填路径的即时校验结果；null 表示没验过 */

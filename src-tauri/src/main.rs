@@ -15,8 +15,6 @@ use softether_tray_lib::accounts::{self, AccountInput};
 use softether_tray_lib::client_dir::{self, ClientCandidate};
 use softether_tray_lib::settings::{self, Settings};
 use softether_tray_lib::softether::{AccountDetail, DiagResult, NicInfo};
-#[cfg(feature = "updater")]
-use softether_tray_lib::update::{self, UpdateStatus};
 use softether_tray_lib::vpn::{self, Overview};
 
 struct AppState {
@@ -263,35 +261,171 @@ const DESTROY_WEBVIEW_AFTER_HIDDEN: std::time::Duration = std::time::Duration::f
 /// 销毁窗口那一步里了，一个整数比锁一个可变句柄简单。
 static HIDDEN_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// 窗口藏起来之后启动一次「到点销毁 WebView」的计时。
-fn arm_destroy_timer(app: &AppHandle) {
-    let epoch = HIDDEN_EPOCH.fetch_add(1, Ordering::SeqCst) + 1;
-    let app = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(DESTROY_WEBVIEW_AFTER_HIDDEN);
+/// 延迟销毁计时器的消息。
+///
+/// 只用一个常驻线程串行处理所有计时请求：如果每次隐藏都 `spawn` 一个新
+/// 线程睡 60 秒，用户在 60 秒内反复「关到托盘→打开→再关」就会攒下一串
+/// 等待中的线程，白白多占栈和调度器资源。
+enum DestroyTimerMessage {
+    Arm { epoch: u64, app: AppHandle },
+}
+
+static DESTROY_TIMER_TX: std::sync::OnceLock<std::sync::mpsc::Sender<DestroyTimerMessage>> =
+    std::sync::OnceLock::new();
+
+fn destroy_timer_sender() -> &'static std::sync::mpsc::Sender<DestroyTimerMessage> {
+    DESTROY_TIMER_TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<DestroyTimerMessage>();
+        let _ = std::thread::Builder::new()
+            .name("destroy-webview-timer".into())
+            // 只做一次接收/睡眠/销毁调用，不需要默认的 2MB 栈。
+            .stack_size(256 * 1024)
+            .spawn(move || run_destroy_timer(rx));
+        tx
+    })
+}
+
+fn run_destroy_timer(rx: std::sync::mpsc::Receiver<DestroyTimerMessage>) {
+    loop {
+        // 没有待处理请求时真正阻塞，不占 CPU；有请求时再进入限时等待。
+        let (mut epoch, mut app, mut deadline) = match rx.recv() {
+            Ok(DestroyTimerMessage::Arm { epoch, app }) => {
+                (epoch, app, std::time::Instant::now() + DESTROY_WEBVIEW_AFTER_HIDDEN)
+            }
+            Err(_) => return,
+        };
+        // 等待到点；期间若又收到新的 Arm（再次隐藏），把截止时间换成新的。
+        loop {
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                break;
+            }
+            match rx.recv_timeout(deadline - now) {
+                Ok(DestroyTimerMessage::Arm { epoch: next_epoch, app: next_app }) => {
+                    epoch = next_epoch;
+                    app = next_app;
+                    deadline = std::time::Instant::now() + DESTROY_WEBVIEW_AFTER_HIDDEN;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+        }
         // 这期间窗口被叫回来了：什么都不做
         if HIDDEN_EPOCH.load(Ordering::SeqCst) != epoch {
-            return;
+            continue;
         }
         // 刻意**不**用 run_on_main_thread：tauri-runtime-wry 对
         // `WindowMessage::Destroy` 在主线程上直接 panic（"cannot handle
         // WindowMessage::Destroy on the main thread"）。destroy 自己会
         // send_event 回事件循环，在计时线程上调用正是它期望的方式。
-        if let Some(window) = app.get_webview_window("main") {
-            // 只销毁还藏着的窗口：这期间用户可能又把它唤醒了
-            if window.is_visible().unwrap_or(false) {
-                return;
-            }
-            // show_window 开头就递增 epoch，而它调用的 window.show() 是
-            // send_event 异步派发的——所以「epoch 没变但 is_visible 还是旧值」
-            // 这个窗口确实存在。destroy 之前再确认一次 epoch。
-            if HIDDEN_EPOCH.load(Ordering::SeqCst) != epoch {
-                return;
-            }
-            finish_webview_destroy(&app);
+        let Some(window) = app.get_webview_window("main") else {
+            continue;
+        };
+        // 只销毁还藏着的窗口：这期间用户可能又把它唤醒了
+        if window.is_visible().unwrap_or(false) {
+            continue;
         }
+        // show_window 开头就递增 epoch，而它调用的 window.show() 是
+        // send_event 异步派发的——所以「epoch 没变但 is_visible 还是旧值」
+        // 这个窗口确实存在。destroy 之前再确认一次 epoch。
+        if HIDDEN_EPOCH.load(Ordering::SeqCst) != epoch {
+            continue;
+        }
+        finish_webview_destroy(&app);
+        // 等主循环真正处理完 Destroy、放掉 WebView 之后，再把 WebKit 的
+        // NetworkProcess 也收掉、把 glibc 堆里空闲的页还给系统。窗口/WebView
+        // 销毁会留下大量跨线程 arena 的空闲块，不 trim 的话它们会一直算在
+        // 主进程 RSS 里。销毁期间用户又把窗口叫回来时跳过，别误杀新会话要
+        // 用的进程。
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let no_visible_window = app
+            .get_webview_window("main")
+            .map_or(true, |window| !window.is_visible().unwrap_or(false));
+        if HIDDEN_EPOCH.load(Ordering::SeqCst) == epoch && no_visible_window {
+            terminate_network_process();
+        }
+        trim_process_heap();
+    }
+}
+
+/// 把 WebKit 的 NetworkProcess 收掉。
+///
+/// WebKitGTK 在最后一个 WebView 销毁后不会结束 NetworkProcess，而 Tauri 在
+/// Linux 上又刻意保留 WebContext 以便复用（见 tauri-runtime-wry 的
+/// `WebviewWrapper::drop`），所以只销毁窗口的话它还会常驻约 60MB RSS。
+/// WebKit 没有公开接口能单独结束它，这里只对本进程的直接子进程里可执行文件
+/// 名为 `WebKitNetworkProcess` 的进程发 SIGTERM：只动我们自己拉起的子进程，
+/// 找不到或杀不掉都只是少省一点内存，下次 show_window 重建窗口时 WebKit
+/// 会自动再拉起一个新的 NetworkProcess。
+#[cfg(target_os = "linux")]
+fn terminate_network_process() {
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return;
+    };
+    let my_pid = std::process::id();
+    for entry in entries.flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let Ok(cmdline) = std::fs::read(entry.path().join("cmdline")) else {
+            continue;
+        };
+        let Some(argv0) = cmdline.split(|byte| *byte == 0).next() else {
+            continue;
+        };
+        let argv0 = String::from_utf8_lossy(argv0);
+        let base = std::path::Path::new(argv0.as_ref())
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        if base != "WebKitNetworkProcess" {
+            continue;
+        }
+        let Ok(status) = std::fs::read_to_string(entry.path().join("status")) else {
+            continue;
+        };
+        let parent = status
+            .lines()
+            .find_map(|line| line.strip_prefix("PPid:"))
+            .and_then(|value| value.trim().parse::<u32>().ok());
+        if parent != Some(my_pid) {
+            continue;
+        }
+        // SAFETY: pid 是上面从 /proc 读到、并确认父进程就是本进程的直接子进程；
+        // 只发送终止信号，不接管它的资源。
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn terminate_network_process() {}
+
+/// 窗口藏起来之后启动一次「到点销毁 WebView」的计时。
+fn arm_destroy_timer(app: &AppHandle) {
+    let epoch = HIDDEN_EPOCH.fetch_add(1, Ordering::SeqCst) + 1;
+    let _ = destroy_timer_sender().send(DestroyTimerMessage::Arm {
+        epoch,
+        app: app.clone(),
     });
 }
+
+/// 把 glibc 堆里空闲的页归还给系统。仅在 glibc 上有意义；其它平台是空操作。
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn trim_process_heap() {
+    // SAFETY: malloc_trim 是 glibc 提供的线程安全接口，只释放已空闲的堆页。
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn trim_process_heap() {}
 
 /// 销毁窗口（连同它的 WebView）。下次 show_window 会从配置重建。
 ///
@@ -1828,65 +1962,22 @@ async fn quit_app(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// 查一次是否有新版本。失败不弹窗：启动时静默，只有用户点箭头时才需要提示。
-#[cfg(feature = "updater")]
-#[tauri::command]
-async fn check_update(app: AppHandle) -> Result<UpdateStatus, String> {
-    let current = app.package_info().version.to_string();
-    tauri::async_runtime::spawn_blocking(move || update::check(&current))
-        .await
-        .map_err(|error| error.to_string())
-}
-
-/// 下载最新版安装包到配置目录，下载完返回 `downloaded = true`。
-#[cfg(feature = "updater")]
-#[tauri::command]
-async fn download_update(app: AppHandle) -> Result<UpdateStatus, String> {
-    let current = app.package_info().version.to_string();
-    tauri::async_runtime::spawn_blocking(move || update::download(&current))
-        .await
-        .map_err(|error| error.to_string())?
-}
-
-/// 安装已经下载好的包：先收尾 VPN，再交给系统包管理器，成功后退出应用。
-#[cfg(feature = "updater")]
-#[tauri::command]
-async fn install_update(app: AppHandle) -> Result<(), String> {
-    let task = {
-        let app = app.clone();
-        tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-            let pending = update::verify_pending()?;
-            // 与连接/断开互斥：安装期间不允许再起新的连接。
-            let _guard = begin_operation()?;
-            stop_vpn_for_exit(&app);
-            update::install_package(&pending)
-        })
-    };
-    task.await.map_err(|error| error.to_string())??;
-    // 磁盘上的可执行文件已经被替换，退出让用户重新打开新版本。
-    SHUTDOWN_STARTED.store(true, Ordering::SeqCst);
-    app.exit(0);
-    Ok(())
-}
-
 /// 把 WebKit 从「按游戏/视频页面调优」拉回「单窗口工具」的开销水平。
 ///
 /// 只有 Linux 的 WebKitGTK 有这些开关；其它平台 wry 用的是 WebView2/WKWebView，
 /// 没有对应物，函数体整个编译掉。
 ///
-/// 注意：这里**不再**去动 hardware-acceleration-policy——实测 WebKit 2.54
-/// 已经把 ON_DEMAND 声明为「等于 ALWAYS」并在启动时打印 deprecation 警告，
-/// 改它等于没改。GPU 那 60–90MB 的库映射是 WebKit 自己的固定开销，省不掉。
+/// 最大的开销来自 WebKitGTK 的 DMA-BUF 渲染路径（见 main 里设置的
+/// `WEBKIT_DISABLE_DMABUF_RENDERER`）：它会在 WebProcess 里额外持有大量
+/// GPU/共享内存缓冲。本应用只有表单、列表和 SVG 图标，走 SHM 路径足够，
+/// 实测 WebProcess 常驻从约 240 MB 降到约 150 MB。
+///
+/// 下面再关掉这个界面用不到的能力，避免 WebProcess 为媒体、WebGL、WebRTC
+/// 等加载解码器/图形资源并分配缓存。
 #[cfg(target_os = "linux")]
 fn tune_webkit(window: &tauri::WebviewWindow) {
     use webkit2gtk::{SettingsExt, WebViewExt};
 
-    // 全局设置：WebKit 的内存压力监控默认按 memory_limit=3072MB、每 30 秒
-    // 才查一次。对本应用来说 WebProcess 常驻 250MB 左右，永远够不到那个线；
-    // 把它拉到 384MB、轮询缩到 5 秒，超阈时 WebKit 会主动释放 JS 堆和页面
-    // 缓存（保守阈值 0.33 → 128MB）。
-    // 这个接口是进程级的，必须在窗口创建之前/之后都行，但要在任何 WebView
-    // 创建后尽早调——它是「设置」而不是「每实例」。
     let _ = window.with_webview(|webview| {
         let webview = webview.inner();
         let Some(settings) = webview.settings() else {
@@ -1895,6 +1986,17 @@ fn tune_webkit(window: &tauri::WebviewWindow) {
         // 页面缓存只缓存「后退可用」的整页快照。本应用只有 6 个页签、切换走
         // 的是 Vue 条件渲染而不是整页导航，缓存根本用不上，白占一份 DOM 拷贝。
         settings.set_enable_page_cache(false);
+        settings.set_enable_webgl(false);
+        settings.set_enable_webaudio(false);
+        settings.set_enable_media(false);
+        settings.set_enable_media_capabilities(false);
+        settings.set_enable_media_stream(false);
+        settings.set_enable_mediasource(false);
+        settings.set_enable_encrypted_media(false);
+        settings.set_enable_webrtc(false);
+        settings.set_enable_html5_database(false);
+        settings.set_enable_offline_web_application_cache(false);
+        settings.set_enable_dns_prefetching(false);
     });
 }
 
@@ -1946,6 +2048,13 @@ fn main() {
     // deb 把图标装在 /usr/share/icons/hicolor/*/apps/softether-tray.png，
     // 所以这个名字与打包产物自洽；DDE 只认 IconName，不给就不渲染图标。
     std::env::set_var("TRAY_ICON_NAME", "softether-tray");
+    // WebKitGTK 默认走 DMA-BUF 渲染，WebProcess 会因此常驻大量 GPU/共享内存
+    // 缓冲（实测约 240 MB RSS，禁用后约 150 MB）。界面只有普通 DOM/SVG，
+    // 不需要这条路径；若用户自己显式设置过，尊重用户的值。
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
     let initial = Settings::load();
     softether_tray_lib::i18n::set_locale(&initial.locale);
     // Tauri 的默认运行时按 available_parallelism() 起 worker：20 核机器上就是
@@ -1968,10 +2077,14 @@ fn main() {
             });
         }))
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--hidden"]),
-        ))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                // Keep the existing autostart entry name stable across the
+                // lowercase package/desktop name change.
+                .app_name("SoftEther Tray")
+                .arg("--hidden")
+                .build(),
+        )
         .manage(AppState {
             settings: Mutex::new(initial),
             tray_signature: Mutex::new(None),
@@ -2008,12 +2121,6 @@ fn main() {
             switch_client_dir,
             validate_client_dir,
             open_softether_site,
-            #[cfg(feature = "updater")]
-            check_update,
-            #[cfg(feature = "updater")]
-            download_update,
-            #[cfg(feature = "updater")]
-            install_update,
             quit_app
         ])
         .setup(|app| {
@@ -2037,22 +2144,23 @@ fn main() {
                     std::thread::sleep(std::time::Duration::from_millis(100));
                 });
             }
-            let settings = state_settings(&app.state::<AppState>());
-            publish(&handle);
-
-            if let Some(window) = app.get_webview_window("main") {
-                let hidden_launch = std::env::args().any(|arg| arg == "--hidden");
-                if hidden_launch {
-                    let _ = window.hide();
-                }
-                tune_webkit(&window);
-                dev_server_fallback(&handle, &window);
-                if hidden_launch {
-                    // 开机自启（--hidden）本来就没人看：不等用户关窗口，
-                    // 现在就排上销毁计时，省掉整个启动期间的 280MB
-                    arm_destroy_timer(&handle);
+            let hidden_launch = std::env::args().any(|arg| arg == "--hidden");
+            // 窗口在配置里标记为 create: false，由这里按需创建：开机自启
+            // （--hidden）只驻留托盘，如果先建窗口再隐藏，启动过程仍要承担
+            // 整个 WebKitWebProcess/NetworkProcess 的 300MB 常驻开销，直到
+            // 60 秒后销毁计时到点才还回去。直接不建，隐藏启动就只有主进程。
+            if !hidden_launch {
+                if let Err(error) = recreate_main_window(&handle) {
+                    eprintln!("failed to create the main window: {error}");
+                    report_error(
+                        &handle,
+                        softether_tray_lib::i18n::tr("窗口创建失败", "Window could not be created"),
+                        &error,
+                    );
                 }
             }
+            let settings = state_settings(&app.state::<AppState>());
+            publish(&handle);
 
             if settings.start_client_on_launch {
                 let handle = handle.clone();

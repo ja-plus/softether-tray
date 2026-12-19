@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { Activity, Play } from '../lib/icons'
 import { formatBytes, overview, settings, showToast, type DiagResult } from '../lib/api'
@@ -11,7 +11,7 @@ const target = ref('')
 const autoTarget = ref('')
 const count = ref(20)
 const running = ref(false)
-const results = ref<DiagResult[]>([])
+const results = shallowRef<DiagResult[]>([])
 const error = ref('')
 
 const iface = computed(() => overview.value?.iface ?? null)

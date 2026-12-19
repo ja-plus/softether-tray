@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "SoftEther Tray",
-  "version": "0.5.3",
+  "productName": "soft-ether-tray",
+  "version": "0.5.5",
   "identifier": "cn.softether.tray",
   "build": {
     "beforeDevCommand": "pnpm run dev",
@@ -21,7 +21,8 @@
         "center": true,
         "resizable": true,
         "decorations": false,
-        "visible": true
+        "visible": true,
+        "create": false
       }
     ],
     "security": {
@@ -31,6 +32,9 @@
   "bundle": {
     "active": true,
     "targets": ["deb", "rpm"],
+    "publisher": "ja-plus <601286825@qq.com>",
+    "homepage": "https://github.com/ja-plus/softether-tray",
+    "category": "Utility",
     "shortDescription": "SoftEther VPN 客户端托盘 GUI",
     "longDescription": "SoftEther VPN 的 Linux 托盘客户端：账号管理、连接状态、虚拟网卡与路由配置。内置官方 vpnclient 与 vpncmd，无需另行安装 SoftEther 客户端；通过 polkit 授权后连接/断开不再弹密码框。",
     "icon": [
@@ -42,12 +46,15 @@
     "linux": {
       "deb": {
         "depends": ["policykit-1 | pkexec"],
+        "section": "net",
+        "desktopTemplate": "../Tools/softether-tray.desktop.hbs",
         "files": {
           "/usr/lib/softether-tray/client/vpnclient": "../vendor/softether-client/vpnclient",
           "/usr/lib/softether-tray/client/vpncmd": "../vendor/softether-client/vpncmd",
           "/usr/lib/softether-tray/client/hamcore.se2": "../vendor/softether-client/hamcore.se2",
           "/usr/lib/softether-tray/client/lang.config": "../vendor/softether-client/lang.config",
           "/usr/share/doc/softether-tray/SoftEther-LICENSE.txt": "../vendor/softether-client/ReadMeFirst_License.txt",
+          "/usr/share/doc/softether-tray/Lucide-LICENSE.txt": "../vendor/lucide/LICENSE",
           "/usr/libexec/softether-tray/softether-tray-net": "../Tools/softether-tray-net",
           "/usr/share/polkit-1/actions/cn.softether.tray.net.policy": "../Tools/cn.softether.tray.net.policy",
           "/etc/polkit-1/rules.d/50-softether-tray.rules": "../Tools/50-softether-tray.rules"
@@ -56,12 +63,14 @@
       },
       "rpm": {
         "depends": ["polkit"],
+        "desktopTemplate": "../Tools/softether-tray.desktop.hbs",
         "files": {
           "/usr/lib/softether-tray/client/vpnclient": "../vendor/softether-client/vpnclient",
           "/usr/lib/softether-tray/client/vpncmd": "../vendor/softether-client/vpncmd",
           "/usr/lib/softether-tray/client/hamcore.se2": "../vendor/softether-client/hamcore.se2",
           "/usr/lib/softether-tray/client/lang.config": "../vendor/softether-client/lang.config",
           "/usr/share/doc/softether-tray/SoftEther-LICENSE.txt": "../vendor/softether-client/ReadMeFirst_License.txt",
+          "/usr/share/doc/softether-tray/Lucide-LICENSE.txt": "../vendor/lucide/LICENSE",
           "/usr/libexec/softether-tray/softether-tray-net": "../Tools/softether-tray-net",
           "/usr/share/polkit-1/actions/cn.softether.tray.net.policy": "../Tools/cn.softether.tray.net.policy",
           "/etc/polkit-1/rules.d/50-softether-tray.rules": "../Tools/50-softether-tray.rules"
