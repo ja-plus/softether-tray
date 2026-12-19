@@ -18,6 +18,7 @@
 - 中英文界面切换：可在设置页随时切换；首次启动按系统语言自动选择（中国大陆用中文，其余地区用英文）
 - 客户端目录可选：内置、自动扫描到的目录，或自己指定路径
 - 自定义顶栏（不用系统标题栏）：拖拽移动、双击最大化、边缘拉伸；关闭按钮默认隐藏到托盘（可在设置中改为直接退出）
+- 原生 CPUI 界面，由 CPU 直接光栅渲染：不依赖 WebView、JavaScript 运行时或 GPU
 
 ## 它替你补的两件事
 
@@ -46,17 +47,18 @@ vpn-tracy
 
 ## 开发
 
+本项目基于 CPUI 原生即时模式界面框架，界面完全由 CPU 光栅渲染，不再包含 Node/Vue 前端、WebKit 进程或 GPU 依赖：Rust 后端位于 `src-tauri/src/`，原生界面位于 `src-tauri/src/desktop/`。
+
 本项目在开发过程中使用了 AI 工具协助完成。
 
 ```bash
-pnpm install
-pnpm tauri dev
+cargo run --manifest-path src-tauri/Cargo.toml
 ```
 
 构建安装包：
 
 ```bash
-pnpm tauri build
+Tools/build-packages.sh
 ```
 
 产物在 `src-tauri/target/release/bundle/deb/` 和 `src-tauri/target/release/bundle/rpm/`。

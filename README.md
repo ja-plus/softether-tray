@@ -18,6 +18,7 @@ A SoftEther VPN client that lives in the Linux system tray. The official SoftEth
 - Bilingual interface: Simplified Chinese and English, switchable in Settings; on first launch it follows the system locale (Chinese for mainland China, English elsewhere)
 - Choose the SoftEther client directory: bundled, auto-detected, or a custom path
 - Custom title bar (no system decoration): drag to move, double-click to maximize, edge resizing; the close button hides to tray by default (configurable to quit instead)
+- Native CPUI interface rendered on the CPU: no WebView, JavaScript runtime or GPU requirement
 
 ## The two gaps it fills
 
@@ -46,17 +47,18 @@ Reading status uses the current user's `vpncmd`. Changing routes, starting the s
 
 ## Development
 
+This project uses CPUI, a native immediate-mode UI rendered on the CPU. There is no Node/Vue front-end, WebKit process or GPU requirement: the Rust backend lives in `src-tauri/src/` and the native interface builds on it under `src-tauri/src/desktop/`.
+
 This project was developed with assistance from AI tools.
 
 ```bash
-pnpm install
-pnpm tauri dev
+cargo run --manifest-path src-tauri/Cargo.toml
 ```
 
-Build the installer:
+Build the installer packages:
 
 ```bash
-pnpm tauri build
+Tools/build-packages.sh
 ```
 
 The artifacts are under `src-tauri/target/release/bundle/deb/` and `src-tauri/target/release/bundle/rpm/`.

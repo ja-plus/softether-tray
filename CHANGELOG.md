@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Rebuilt the entire interface on CPUI 0.4, a native Rust immediate-mode UI rendered on the CPU. The Vue 3 front-end, Tauri runtime, WebKitGTK/WebView process, Node toolchain and GPU dependencies are gone; the app is now a single native Rust binary with a much smaller memory footprint.
+- Ported every page and workflow to CPUI: overview with live rate sparklines, profiles, diagnostics, SoftEther client selection, virtual adapters, tunnel routes, settings (three interface styles and Chinese/English), dialogs, tray menu, notifications, single-instance handoff and XDG autostart.
+- Added `Tools/build-packages.sh` to build the release binary and produce the `.deb` and `.rpm` packages directly from Cargo, and updated the release workflow to use it.
+- Vendored `cpui-desktop` with the same Deepin tray fix as before: Linux StatusNotifierItem now publishes `IconName` from `TRAY_ICON_NAME` so Deepin panels render the icon.
+
 ## [0.5.5] - 2026-12-19
 
 ### Changed

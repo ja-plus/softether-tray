@@ -47,31 +47,15 @@ jobs:
         with:
           ref: ${{ steps.target.outputs.tag }}
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Verify versions match the tag
+      - name: Verify version matches the tag
         env:
           TAG: ${{ steps.target.outputs.tag }}
         run: |
           TAG_VERSION="${TAG#v}"
-
-          PKG_VERSION=$(node -p "require('./package.json').version")
-          TAURI_VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           CARGO_VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' src-tauri/Cargo.toml | head -n1)
 
-          if [ "$PKG_VERSION" != "$TAURI_VERSION" ] || [ "$PKG_VERSION" != "$CARGO_VERSION" ]; then
-            echo "::error::Version mismatch: package.json=$PKG_VERSION tauri.conf.json=$TAURI_VERSION Cargo.toml=$CARGO_VERSION"
-            exit 1
-          fi
-          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
-            echo "::error::Tag $TAG does not match project version $PKG_VERSION"
+          if [ "$CARGO_VERSION" != "$TAG_VERSION" ]; then
+            echo "::error::Tag $TAG does not match project version $CARGO_VERSION"
             exit 1
           fi
 
@@ -87,25 +71,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libgtk-3-dev \
-            libdbus-1-dev \
-            libssl-dev \
-            libxdo-dev \
-            patchelf \
             pkg-config \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libx11-dev \
+            libxcb1-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
             rpm
 
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
-
       - name: Build packages
-        # pnpm passes everything after `--` to the script verbatim, so a `--`
-        # here would reach the CLI as a literal argument and end up on cargo
-        # (`unexpected argument --bundles`). npm needed the `--`; pnpm must not.
-        run: pnpm tauri build --bundles deb,rpm
+        run: Tools/build-packages.sh
 
       - name: Normalize package filenames
         id: package

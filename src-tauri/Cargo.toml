@@ -3,7 +3,7 @@ name = "softether-tray"
 version = "0.5.5"
 description = "A Linux tray client for SoftEther VPN"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.89"
 default-run = "softether-tray"
 
 [lib]
@@ -14,49 +14,23 @@ path = "src/lib.rs"
 name = "softether-tray"
 path = "src/main.rs"
 
-# 应用内自动更新不包含在仓库中：星火商店不允许应用绕过商店自行下载安装更新。
-[build-dependencies]
-tauri-build = { version = "2", features = [] }
-
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
-tauri-plugin-autostart = "2"
-tauri-plugin-notification = "2"
+cpui = { version = "0.4.0", features = ["png"] }
+cpui-desktop = "0.4.0"
+cpui-notify = "0.4.0"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 thiserror = "2"
 regex = "1"
 chrono = { version = "0.4", features = ["clock"] }
 libc = "0.2"
-notify-rust = "4"
-# 直接依赖 tokio 只为一件事：在 main 里先建一个 worker 数受限的运行时交给 Tauri。
-# Tauri 的默认运行时按 available_parallelism() 起线程，20 核机器上要起 21 个
-# worker，而本应用全是短小的阻塞任务（vpncmd、ip、pgrep），4 个就够了。
-# 空 feature 列表与 Tauri 自己启用的那套做并集，不会改变它需要的功能。
-tokio = { version = "1", features = ["rt-multi-thread"] }
 
-# 只为一件事在 setup 里直接调 WebKit 的设置（页面缓存、以及延迟销毁时
-# terminate_web_process 那个出口）。tauri 自己已经启用了 webkit2gtk 的
-# v2_40 feature，这里的 feature 是并集，不会改变 tauri 需要的部分；版本
-# 必须与 tauri 用的那份一致，否则会出现同一 crate 的两个版本、类型对不上。
-webkit2gtk = { version = "2", features = ["v2_40"] }
-
-# Linux 上 tray-icon 默认走 libappindicator 后端，它只把菜单挂成 dbusmenu、
-# 从不实现 StatusNotifierItem 的 Activate。结果是 DDE/KDE 里左键点托盘图标
-# 只会收到 UnknownMethod，TrayIconEvent 一次都不派发 —— main.rs 里那段
-# Click{Left, Up} 分支在 Linux 上是死代码，窗口永远打不开。
-#
-# 这里显式引入 ksni 后端：Cargo 的 feature 是并集，而 tray-icon 的 gtk 分支
-# 条件带 `not(feature = "ksni")`，所以只要 ksni 被启用就会切到真正的 SNI
-# 实现，它的 activate() 会派发 TrayIconEvent::Click{ button: Left, ... }。
-tray-icon = { version = "0.25", default-features = false, features = ["ksni", "serde"] }
-tauri-plugin-single-instance = "2"
-
-# vendor/tray-icon 是本项目对上游的补丁副本，只改了一处：ksni 后端补上 SNI 的
-# `IconName`（上游只发 IconPixmap，Deepin 的托盘不认，图标会整块消失）。
-# 上游合并这条改动后删掉整个 [patch] 段并去掉 vendor/tray-icon 即可。
+# vendor/cpui-desktop 是本项目对上游的补丁副本，只改了一处：Linux 的 SNI 后端
+# 支持通过 TRAY_ICON_NAME 发布图标主题名（上游固定发送空 IconName，Deepin 的
+# 托盘在 IconName 为空时不会回退到 IconPixmap，图标会整块消失）。
+# 上游支持自定义图标名后删掉整个 [patch] 段并去掉 vendor/cpui-desktop 即可。
 [patch.crates-io]
-tray-icon = { path = "../vendor/tray-icon" }
+cpui-desktop = { path = "../vendor/cpui-desktop" }
 
 [profile.release]
 lto = true
