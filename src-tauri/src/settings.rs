@@ -68,10 +68,6 @@ pub struct Settings {
     /// 应用退出时停止客户端服务（仅当客户端由本应用拉起）
     #[serde(default = "default_true")]
     pub stop_client_on_exit: bool,
-    /// 界面风格："win11" / "deepin" / "mac"。配置文件里被手改成别的值时，
-    /// 保存时归一化；渲染侧同样只认这几种，未知值一律按 win11 处理。
-    #[serde(default = "default_ui_style")]
-    pub ui_style: String,
     /// 界面语言："zh" 或 "en"。未知值一律按 zh 处理。
     #[serde(default = "default_locale")]
     pub locale: String,
@@ -83,44 +79,6 @@ fn default_account() -> Option<String> {
 
 fn default_true() -> bool {
     true
-}
-
-/// 老配置里没有 `uiStyle` 字段时的兜底，也用于归一化手改坏的取值。
-///
-/// 默认值固定为 win11：老用户升级前没得选，不能因为换了发行版就把皮肤改掉；
-/// 只有真正首次安装（配置文件不存在）才走 `detect_system_ui_style()`。
-fn default_ui_style() -> String {
-    "win11".into()
-}
-
-/// 首次安装时按发行版选皮肤：deepin 用自家皮肤，其余系统用 win11。
-///
-/// 只认 `/etc/os-release` 的 `ID` / `ID_LIKE`：deepin 的发行版标识是
-/// `ID=deepin`，基于 deepin 的衍生版会在 `ID_LIKE` 里带 `deepin`。
-/// 文件读不到或解析不出时按 win11 处理。
-fn detect_system_ui_style() -> String {
-    let Ok(text) = fs::read_to_string("/etc/os-release") else {
-        return default_ui_style();
-    };
-    if is_deepin_os_release(&text) {
-        "deepin".into()
-    } else {
-        default_ui_style()
-    }
-}
-
-/// 判断 os-release 内容是否属于 deepin 系发行版。
-///
-/// 值可能带引号（`ID_LIKE="debian deepin"`），按空白拆词后逐词比对；
-/// 只看 `ID` / `ID_LIKE`，避免 `PRETTY_NAME` 等描述性字段误命中。
-fn is_deepin_os_release(text: &str) -> bool {
-    text.lines()
-        .filter_map(|line| line.split_once('='))
-        .filter(|(key, _)| matches!(*key, "ID" | "ID_LIKE"))
-        .any(|(_, value)| {
-            let value = value.trim().trim_matches(|c| c == '"' || c == '\'');
-            value.split_whitespace().any(|word| word.eq_ignore_ascii_case("deepin"))
-        })
 }
 
 /// 老配置里没有 `locale` 字段时的兜底。
@@ -175,7 +133,6 @@ impl Default for Settings {
             routes: RouteConfig::default(),
             start_client_on_launch: true,
             stop_client_on_exit: true,
-            ui_style: detect_system_ui_style(),
             locale: detect_system_locale(),
         }
     }
@@ -211,18 +168,16 @@ impl Settings {
             return Self::default();
         };
         let mut loaded: Self = serde_json::from_str(&text).unwrap_or_default();
-        loaded.normalize_ui_style();
         loaded.normalize_locale();
         loaded.normalize_client_choice();
         loaded
     }
 
-    /// 归一化副本：治愈手改坏的风格、语言与「来源 + 目录」。
+    /// 归一化副本：治愈手改坏的语言与「来源 + 目录」。
     ///
     /// 进内存和写盘前都过一遍，界面读到的永远是自洽的一份。
     pub fn normalized(&self) -> Self {
         let mut out = self.clone();
-        out.normalize_ui_style();
         out.normalize_locale();
         out.normalize_client_choice();
         out
@@ -259,13 +214,6 @@ impl Settings {
             )
             .to_string()
         })
-    }
-
-    /// 把界面风格收敛到已知取值（win11 / deepin / mac），手改坏的按 win11 处理。
-    fn normalize_ui_style(&mut self) {
-        if !matches!(self.ui_style.as_str(), "deepin" | "mac") {
-            self.ui_style = default_ui_style();
-        }
     }
 
     /// 把界面语言收敛到已知取值（zh / en），手改坏的按 zh 处理。
@@ -1204,13 +1152,14 @@ mod tests {
         assert!(loaded.start_client_on_launch);
         assert!(loaded.stop_client_on_exit);
         assert_eq!(loaded.routes.mtu, 1400);
-        assert_eq!(loaded.ui_style, settings.ui_style);
         // locale 首次安装时按系统语言探测，测试环境不假定具体取值，只要求往返一致
         assert_eq!(loaded.locale, settings.locale);
-        // 老配置文件里没有 uiStyle / locale 字段，缺省是 win11 / zh
-        let legacy: Settings = serde_json::from_str("{}").unwrap();
+        // 忽略旧版界面风格，保留其他设置；缺少语言字段时仍默认中文。
+        let legacy: Settings =
+            serde_json::from_str(r#"{"uiStyle":"mac","activeAccount":"Office"}"#).unwrap();
+        assert_eq!(legacy.active_account.as_deref(), Some("Office"));
+        assert!(serde_json::to_value(&legacy).unwrap().get("uiStyle").is_none());
         assert_eq!(legacy.routes.subnets.len(), 3);
-        assert_eq!(legacy.ui_style, "win11");
         assert_eq!(legacy.locale, "zh");
     }
 
@@ -1234,33 +1183,6 @@ mod tests {
         ] {
             assert!(!is_mainland_china_locale(value), "{value} 不应判为中国大陆");
         }
-    }
-
-    #[test]
-    fn deepin_os_release_is_recognized() {
-        assert!(is_deepin_os_release("NAME=\"deepin\"\nID=deepin\n"));
-        assert!(is_deepin_os_release("ID=deepin\nID_LIKE=debian\n"));
-        assert!(is_deepin_os_release("ID=myos\nID_LIKE=\"debian deepin\"\n"));
-        // PRETTY_NAME 之类的描述字段不算发行版标识
-        assert!(!is_deepin_os_release("ID=debian\nPRETTY_NAME=\"Debian GNU/Linux (deepin-like)\"\n"));
-        assert!(!is_deepin_os_release("ID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"22.04\"\n"));
-        assert!(!is_deepin_os_release(""));
-    }
-
-    #[test]
-    fn ui_style_normalizes_to_known_values() {
-        let mut settings = Settings::default();
-        settings.ui_style = "deepin".into();
-        settings.normalize_ui_style();
-        assert_eq!(settings.ui_style, "deepin");
-        // mac 是后加的风格，同样要能原样落盘
-        settings.ui_style = "mac".into();
-        settings.normalize_ui_style();
-        assert_eq!(settings.ui_style, "mac");
-        // 手改坏的取值收敛成 win11，而不是让整份配置失效
-        settings.ui_style = "win95".into();
-        settings.normalize_ui_style();
-        assert_eq!(settings.ui_style, "win11");
     }
 
     #[test]

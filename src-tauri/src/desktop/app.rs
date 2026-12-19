@@ -160,7 +160,6 @@ pub struct TrayApp {
     pub auto_error: Option<String>,
     pub auto_block_reason: Option<String>,
     pub auto_saved_at: Option<Instant>,
-    pub applied_style: String,
     pub overview: Option<Overview>,
     pub overview_error: Option<String>,
     pub refreshing: bool,
@@ -242,7 +241,6 @@ impl TrayApp {
             auto_error: None,
             auto_block_reason: None,
             auto_saved_at: None,
-            applied_style: String::new(),
             overview: None,
             overview_error: None,
             refreshing: false,
@@ -453,7 +451,6 @@ fn show_main(app: &mut AppControl<'_>, settings: &Settings, token: Option<&str>)
 }
 
 pub fn window_options(settings: &Settings) -> Options {
-    let app_theme = theme::theme(&settings.ui_style);
     let locale = if settings.locale.eq_ignore_ascii_case("en") {
         Locale::en()
     } else {
@@ -472,7 +469,6 @@ pub fn window_options(settings: &Settings) -> Options {
         .appearance(Appearance::Light)
         .icon(theme::window_icon())
         .locale(locale)
-        .theme(app_theme)
 }
 
 impl TrayApp {
@@ -1682,11 +1678,6 @@ impl App for TrayApp {
             Locale::zh_cn()
         };
         ui.set_locale(locale);
-        let style = theme::normalize_style(&self.settings.ui_style).to_owned();
-        if self.applied_style != style {
-            ui.set_theme(theme::theme(&style));
-            self.applied_style = style;
-        }
         ui.set_toast_insets(Edges {
             top: 44.0,
             ..Edges::default()

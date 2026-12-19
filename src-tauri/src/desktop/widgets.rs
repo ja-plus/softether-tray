@@ -115,14 +115,12 @@ pub fn nav_button(
     icon: IconName,
     label: &str,
     active: bool,
-    style_name: &str,
     trailing: impl FnOnce(&mut Ui<'_>),
 ) -> bool {
     let t = ui.theme();
-    let (active_bg, active_fg) = super::theme::nav_active(style_name, &t);
-    let fg = if active { active_fg } else { t.muted_foreground };
+    let fg = if active { t.accent_foreground } else { t.muted_foreground };
     let bg = if active {
-        active_bg
+        t.accent
     } else {
         Color::hex(0).alpha(0.0)
     };
@@ -141,7 +139,7 @@ pub fn nav_button(
             if active {
                 s
             } else {
-                s.bg(super::theme::nav_hover(&t))
+                s.bg(t.foreground.alpha(0.06))
             }
         })
         .children_with_response(|ui| {
@@ -156,51 +154,27 @@ pub fn nav_button(
     response.clicked()
 }
 
-pub fn caption_button(ui: &mut Ui<'_>, icon: IconName, close: bool, style_name: &str) -> bool {
+pub fn caption_button(ui: &mut Ui<'_>, icon: IconName, close: bool) -> bool {
     let t = ui.theme();
-    let mac = style_name == "mac";
-    let ink = if mac {
-        if close {
-            Color::hex(0x7a1010)
-        } else {
-            Color::hex(0x3a3a3c)
-        }
-    } else {
-        t.foreground
-    };
     let hover = if close {
-        Color::hex(0xe5484d)
-    } else if mac {
-        Color::hex(0x000000).alpha(0.06)
+        t.danger.alpha(0.14)
     } else {
         t.foreground.alpha(0.08)
     };
-    let base = if mac {
-        if close {
-            Color::hex(0xff5f57)
-        } else if icon == IconName::WindowMaximize || icon == IconName::WindowRestore {
-            Color::hex(0xfebc2e)
-        } else {
-            Color::hex(0x28c840)
-        }
-    } else {
-        Color::hex(0).alpha(0.0)
-    };
-    let size = if mac { 12.0 } else { 28.0 };
     let (_, response) = ui
         .container(
             Style::row()
-                .size(size, size)
-                .rounded(6.0)
+                .size(28, 28)
+                .rounded(t.radius_sm)
                 .items_center()
                 .justify_center()
-                .bg(base),
+                .bg(Color::hex(0).alpha(0.0)),
         )
         .hover(move |s| s.bg(hover))
         .children_with_response(|ui| {
             ui.icon(icon)
-                .size(if mac { 8.0 } else { 13.0 })
-                .text_color(ink);
+                .size(13)
+                .text_color(t.foreground);
         });
     if response.hovered() {
         ui.set_cursor(CursorIcon::Pointer);

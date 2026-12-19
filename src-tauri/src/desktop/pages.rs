@@ -23,11 +23,8 @@ const SIDEBAR_WIDTH: f32 = 214.0;
 
 impl TrayApp {
     pub fn render_titlebar(&mut self, ui: &mut Ui<'_>) {
-        let style_name = theme::normalize_style(&self.settings.ui_style).to_owned();
         let theme_now = ui.theme();
-        let bg = theme::titlebar_bg(&style_name, &theme_now);
         let maximized = ui.window_maximized();
-        let mac = style_name == "mac";
         let status = match &self.overview {
             Some(overview) => {
                 let state = if overview.snapshot.is_some() {
@@ -55,72 +52,43 @@ impl TrayApp {
             .px(16)
             .gap(10)
             .items_center()
-            .bg(bg)
+            .bg(theme_now.surface)
             .drag_window()
             .children(|ui| {
-                if mac {
-                    ui.row().gap(8).items_center().children(|ui| {
-                        if widgets::caption_button(ui, IconName::Minus, false, &style_name) {
-                            ui.minimize_window();
-                        }
-                        if widgets::caption_button(
-                            ui,
-                            if maximized {
-                                IconName::WindowRestore
-                            } else {
-                                IconName::WindowMaximize
-                            },
-                            false,
-                            &style_name,
-                        ) {
-                            ui.set_window_maximized(!maximized);
-                        }
-                        if widgets::caption_button(ui, IconName::Close, true, &style_name) {
-                            ui.request_close();
-                        }
-                    });
-                    ui.spacer();
-                    ui.text(&status).text_sm().muted();
-                    ui.spacer();
-                } else {
-                    ui.container(
-                        Style::row()
-                            .size(28, 28)
-                            .rounded(8)
-                            .bg(theme_now.accent)
-                            .items_center()
-                            .justify_center(),
-                    )
-                    .children(|ui| {
-                        ui.image(&titlebar_icon)
-                            .size(20, 20)
-                            .alt("SoftEther Tray");
-                    });
-                    ui.text(&status).text_sm().font_medium().truncate();
-                    ui.spacer();
-                }
-                if !mac {
-                    ui.row().gap(2).items_center().children(|ui| {
-                        if widgets::caption_button(ui, IconName::Minus, false, &style_name) {
-                            ui.minimize_window();
-                        }
-                        if widgets::caption_button(
-                            ui,
-                            if maximized {
-                                IconName::WindowRestore
-                            } else {
-                                IconName::WindowMaximize
-                            },
-                            false,
-                            &style_name,
-                        ) {
-                            ui.set_window_maximized(!maximized);
-                        }
-                        if widgets::caption_button(ui, IconName::Close, true, &style_name) {
-                            ui.request_close();
-                        }
-                    });
-                }
+                ui.container(
+                    Style::row()
+                        .size(28, 28)
+                        .rounded(8)
+                        .bg(theme_now.accent)
+                        .items_center()
+                        .justify_center(),
+                )
+                .children(|ui| {
+                    ui.image(&titlebar_icon)
+                        .size(20, 20)
+                        .alt("SoftEther Tray");
+                });
+                ui.text(&status).text_sm().font_medium().truncate();
+                ui.spacer();
+                ui.row().gap(2).items_center().children(|ui| {
+                    if widgets::caption_button(ui, IconName::Minus, false) {
+                        ui.minimize_window();
+                    }
+                    if widgets::caption_button(
+                        ui,
+                        if maximized {
+                            IconName::WindowRestore
+                        } else {
+                            IconName::WindowMaximize
+                        },
+                        false,
+                    ) {
+                        ui.set_window_maximized(!maximized);
+                    }
+                    if widgets::caption_button(ui, IconName::Close, true) {
+                        ui.request_close();
+                    }
+                });
             });
         let border = ui.theme().border;
         ui.container(Style::row().w_fill().h(1).bg(border))
@@ -128,9 +96,7 @@ impl TrayApp {
     }
 
     pub fn render_sidebar(&mut self, ui: &mut Ui<'_>) {
-        let style_name = theme::normalize_style(&self.settings.ui_style).to_owned();
         let theme_now = ui.theme();
-        let bg = theme::sidebar_bg(&style_name, &theme_now);
         let connected = self
             .overview
             .as_ref()
@@ -155,12 +121,12 @@ impl TrayApp {
                 .h_fill()
                 .p(12)
                 .gap(4)
-                .bg(bg),
+                .bg(theme_now.surface),
         )
         .children(|ui| {
             for (page, icon, label) in entries {
                 let active = self.page == page;
-                if widgets::nav_button(ui, icon, label, active, &style_name, |ui| {
+                if widgets::nav_button(ui, icon, label, active, |ui| {
                     if page == Page::Overview {
                         let (text, tone) = if connected {
                             (t("app.badge.connected"), Tone::Success)
@@ -173,12 +139,12 @@ impl TrayApp {
                                     .px(8)
                                     .py(2)
                                     .rounded(9999)
-                                    .bg(Color::hex(0xffffff).alpha(0.22)),
+                                    .bg(theme_now.accent_foreground.alpha(0.15)),
                             )
                             .children(|ui| {
                                 ui.text(text)
                                     .text_sm()
-                                    .text_color(Color::hex(0xffffff));
+                                    .text_color(theme_now.accent_foreground);
                             });
                         } else {
                             ui.badge(text).tone(tone);

@@ -123,18 +123,6 @@ The password is used only at the moment of saving — never in command-line argu
 
 "Launch at login" in Settings registers a desktop-session autostart entry (`~/.config/autostart`). Pair it with "Auto-connect after launch" to bring the VPN up automatically after login.
 
-## Interface style
-
-At the top of Settings sits "Interface style", with three looks to choose from:
-
-| Style | Look |
-|---|---|
-| Style 1 · Windows 11 | Fluent light-gray canvas, square-cornered controls, accent indicator bar on the left |
-| Style 2 · Deepin 25 | Large-radius cards, solid blue navigation pills, soft shadows |
-| Style 3 · macOS | Traffic lights top-left (red/yellow/green), light-gray sidebar, solid blue rounded selection, very light shadows |
-
-Clicking a style previews it across the whole page and writes `uiStyle` to `settings.json` automatically; it carries over to the next launch, and leaving the page also saves — there is no separate "Save" button. On first install the style is picked by distribution: Deepin-family gets Style 2, everything else Style 1.
-
 ## Client service lifecycle
 
 The SoftEther Linux client is a **long-running root daemon** (two `vpnclient execsvc` processes) with no systemd unit of its own. This app can manage its start and stop:
