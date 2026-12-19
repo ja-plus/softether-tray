@@ -12,10 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The main window is now created on demand instead of at startup, so launching hidden to the tray (`--hidden`) no longer starts WebKit processes at all (about 385 MB less resident memory while hidden at startup).
-- WebKitGTK's DMA-BUF renderer is disabled by default (still overridable with `WEBKIT_DISABLE_DMABUF_RENDERER`), and capabilities the UI never uses (WebGL, media playback, WebRTC, HTML5 database, offline cache, DNS prefetch) are turned off. The web process drops from roughly 240 MB to 135 MB RSS while the window is open.
+- WebKitGTK's DMA-BUF renderer is disabled by default (still overridable with `WEBKIT_DISABLE_DMABUF_RENDERER`), and capabilities the UI never uses (WebGL, media playback, WebRTC, HTML5 database, local storage, offline cache, DNS prefetch) are turned off. The web process drops from roughly 240 MB to 135 MB RSS while the window is open.
+- The WebKit web context now uses the `DocumentViewer` cache model (no page/resource cache) and spell checking is disabled, further reducing web-process memory for this single-window local UI.
+- glibc's malloc arena count is capped at 2 at startup so the GTK/WebKit/zbus threads do not keep separate retained heaps in the main process.
 - After the web view is destroyed while hidden, the leftover WebKit network process is terminated too and freed heap pages are returned to the system.
 - The delayed web-view destroy timer now uses one persistent thread instead of spawning a sleeping thread for every hide/show cycle.
 - Overview, settings, and other whole-object UI state use shallow references so periodic refreshes do not allocate deep reactive proxies for every nested field.
+- Traffic sparkline arrays are only rebuilt when samples change instead of on every one-second clock update, and the elapsed connection clock now lives in its own component so the rest of the overview page no longer re-renders every second.
 
 ## [0.5.4] - 2026-12-19
 

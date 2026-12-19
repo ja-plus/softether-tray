@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { invoke } from '@tauri-apps/api/core'
 import { ArrowRight, ArrowRightLeft, Loader2, Plus, RefreshCw, PlugZap, Power } from '../lib/icons'
 import DisconnectIcon from './DisconnectIcon.vue'
+import ElapsedClock from './ElapsedClock.vue'
 import { confirmDialog } from '../lib/dialog'
 import SelectInput, { type SelectOption } from './SelectInput.vue'
 import Sparkline from './Sparkline.vue'
@@ -37,12 +38,10 @@ interface RateSample {
 
 const rates = shallowRef<RateSample[]>([])
 const errorText = ref('')
-const now = ref(Date.now())
 /** 手动刷新的忙碌态，与轮询、与操作类 busy 都分开 */
 const refreshing = ref(false)
 
 let pollTimer: number | undefined
-let clockTimer: number | undefined
 let previous: { at: number; rx: number; tx: number } | null = null
 /** 轮询防重入：vpncmd 读状态偶尔要 1s 以上，setInterval 会叠请求并让旧响应盖掉新的 */
 let polling = false
@@ -171,19 +170,9 @@ async function createDefaultNic() {
 }
 
 const currentRate = computed(() => rates.value[rates.value.length - 1] ?? { rx: 0, tx: 0 })
-const elapsed = computed(() => {
-  const since = snapshot.value?.connectedSince
-  if (!since) return null
-  return Math.max(0, now.value / 1000 - since)
-})
-const elapsedClock = computed(() => {
-  if (elapsed.value === null) return null
-  const totalSeconds = Math.floor(elapsed.value)
-  const hours = Math.floor(totalSeconds / 3600)
-  const minutes = Math.floor((totalSeconds % 3600) / 60)
-  const seconds = totalSeconds % 60
-  return [hours, minutes, seconds].map((value) => String(value).padStart(2, '0')).join(':')
-})
+// 只在采样集变化时生成曲线数组；每秒的时长刷新不会白白重建两个新数组
+const rxRates = computed(() => rates.value.map((sample) => sample.rx))
+const txRates = computed(() => rates.value.map((sample) => sample.tx))
 
 /** 连接页只负责挑一个配置连上；增删改统一放到「连接配置」页 */
 const selectedName = ref('')
@@ -329,29 +318,16 @@ function onVisibilityChange() {
     rates.value = []
     previous = null
   }
-  // 时长文本每秒重算一次；没人看的时候那个 interval 只是每秒白醒一次渲染
-  window.clearInterval(clockTimer)
-  clockTimer = document.hidden
-    ? undefined
-    : window.setInterval(() => {
-        if (snapshot.value) now.value = Date.now()
-      }, 1000)
-  if (!document.hidden && snapshot.value) now.value = Date.now()
 }
 
 onMounted(() => {
   schedulePoll()
-  // 连接时长只在已连接时有意义，未连接时不必每秒改动一次 DOM
-  clockTimer = window.setInterval(() => {
-    if (snapshot.value) now.value = Date.now()
-  }, 1000)
   document.addEventListener('visibilitychange', onVisibilityChange)
   tick()
 })
 
 onBeforeUnmount(() => {
   window.clearInterval(pollTimer)
-  window.clearInterval(clockTimer)
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 
@@ -491,12 +467,12 @@ watch(
         <button
           v-if="snapshot"
           class="connection-action disconnect-action"
-          :class="{ 'showing-duration': elapsedClock !== null && busy !== `disconnect:${snapshot.name}` }"
+          :class="{ 'showing-duration': snapshot.connectedSince !== null && busy !== `disconnect:${snapshot.name}` }"
           :disabled="!!busy"
           @click="disconnectAccount(snapshot.name)"
         >
           <DisconnectIcon class="disconnect-icon" />
-          <span v-if="elapsedClock !== null" class="action-duration">{{ elapsedClock }}</span>
+          <ElapsedClock v-if="snapshot.connectedSince !== null" :since="snapshot.connectedSince" />
           <span class="action-label">{{ busy === `disconnect:${snapshot.name}` ? t('common.disconnecting') : t('common.disconnect') }}</span>
         </button>
         <!-- 「连接中」也是「断开」：客户端不许对同一配置重复 AccountConnect（错误码 35），
@@ -548,7 +524,7 @@ watch(
           <span class="hint">{{ t('overview.cumulative', { size: formatBytes(snapshot?.rxBytes ?? 0), packets: (snapshot?.rxPackets ?? 0).toLocaleString() }) }}</span>
         </div>
         <strong class="value">{{ formatRate(currentRate.rx) }}</strong>
-        <Sparkline :values="rates.map((item) => item.rx)" tone="accent" />
+        <Sparkline :values="rxRates" tone="accent" />
       </div>
       <div class="card metric">
         <div class="metric-heading">
@@ -556,7 +532,7 @@ watch(
           <span class="hint">{{ t('overview.cumulative', { size: formatBytes(snapshot?.txBytes ?? 0), packets: (snapshot?.txPackets ?? 0).toLocaleString() }) }}</span>
         </div>
         <strong class="value">{{ formatRate(currentRate.tx) }}</strong>
-        <Sparkline :values="rates.map((item) => item.tx)" tone="ok" />
+        <Sparkline :values="txRates" tone="ok" />
       </div>
       <div class="card metric">
         <span class="label">{{ t('overview.routes') }}</span>

@@ -427,6 +427,19 @@ fn trim_process_heap() {
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 fn trim_process_heap() {}
 
+/// 收紧 glibc 的 malloc arena 数，避免每个线程各自保留空闲堆。
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn limit_malloc_arenas() {
+    // SAFETY: mallopt 是 glibc 的分配器参数接口，必须在大量线程创建前调用；
+    // 这里在 main 开头、任何后台线程启动之前执行。
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn limit_malloc_arenas() {}
+
 /// 销毁窗口（连同它的 WebView）。下次 show_window 会从配置重建。
 ///
 /// 只 destroy 窗口还不够：WebKitGTK 的 WebProcess 是由 WebContext
@@ -1976,16 +1989,24 @@ async fn quit_app(app: AppHandle) -> Result<(), String> {
 /// 等加载解码器/图形资源并分配缓存。
 #[cfg(target_os = "linux")]
 fn tune_webkit(window: &tauri::WebviewWindow) {
-    use webkit2gtk::{SettingsExt, WebViewExt};
+    use webkit2gtk::{CacheModel, SettingsExt, WebContextExt, WebViewExt};
 
     let _ = window.with_webview(|webview| {
         let webview = webview.inner();
+        // 单窗口本地界面，没有页面导航，也不需要远程资源缓存。关闭缓存模型后
+        // WebKit 不再维护内存/磁盘资源缓存与后退页面快照，显著降低 WebProcess
+        // 的常驻内存；同时输入框不需要拼写检查，免去加载词典与拼写服务。
+        if let Some(context) = webview.context() {
+            context.set_cache_model(CacheModel::DocumentViewer);
+            context.set_spell_checking_enabled(false);
+        }
         let Some(settings) = webview.settings() else {
             return;
         };
         // 页面缓存只缓存「后退可用」的整页快照。本应用只有 6 个页签、切换走
         // 的是 Vue 条件渲染而不是整页导航，缓存根本用不上，白占一份 DOM 拷贝。
         settings.set_enable_page_cache(false);
+        settings.set_enable_html5_local_storage(false);
         settings.set_enable_webgl(false);
         settings.set_enable_webaudio(false);
         settings.set_enable_media(false);
@@ -2044,6 +2065,10 @@ fn install_bounded_runtime() {
 }
 
 fn main() {
+    // 限制 glibc 的 malloc arena 数：默认每个线程都可能保留一个独立 arena，
+    // 主进程里 GTK/WebKit/zbus 线程一多，空闲块分散在各 arena 里 trim 也收不
+    // 回来。启动早期（还没有派生线程）收紧到 2 个，实测主进程 RSS 少几 MB。
+    limit_malloc_arenas();
     // 让托盘图标同时以「图标主题名」发布（见 vendor/tray-icon 的 patch）。
     // deb 把图标装在 /usr/share/icons/hicolor/*/apps/softether-tray.png，
     // 所以这个名字与打包产物自洽；DDE 只认 IconName，不给就不渲染图标。
