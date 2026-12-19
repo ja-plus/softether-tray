@@ -165,112 +165,117 @@ impl TrayApp {
                     .title(&title)
                     .children(|ui| {
                         let mut outcome = ModalOutcome::None;
-                        if loading {
-                            ui.row().gap(8).items_center().children(|ui| {
-                                ui.spinner().size(14);
-                                ui.text(t("account.loading")).text_sm().muted();
-                            });
-                        } else {
-                            ui.row().w_fill().gap(12).items_start().children(|ui| {
-                                ui.field(t("account.name"))
+                        // Keep the dialog title and action row outside this
+                        // viewport. Only the form body should move when the
+                        // account form is taller than the available space.
+                        ui.scroll().w_fill().h(560).children(|ui| {
+                            if loading {
+                                ui.row().gap(8).items_center().children(|ui| {
+                                    ui.spinner().size(14);
+                                    ui.text(t("account.loading")).text_sm().muted();
+                                });
+                            } else {
+                                ui.row().w_fill().gap(12).items_start().children(|ui| {
+                                    ui.field(t("account.name"))
+                                        .required()
+                                        .children(|ui| {
+                                            ui.text_input(&mut self.account.name)
+                                                .placeholder(t("account.namePlaceholder"))
+                                                .w_fill();
+                                        });
+                                    ui.field(t("account.port")).required().children(|ui| {
+                                        ui.number_input(&mut self.account.port, 1..=65535).w(120);
+                                    });
+                                });
+                                ui.field(t("account.host"))
+                                    .description(t("account.hostHint"))
                                     .required()
                                     .children(|ui| {
-                                        ui.text_input(&mut self.account.name)
-                                            .placeholder(t("account.namePlaceholder"))
+                                        ui.text_input(&mut self.account.host)
+                                            .placeholder(t("account.hostPlaceholder"))
                                             .w_fill();
                                     });
-                                ui.field(t("account.port")).required().children(|ui| {
-                                    ui.number_input(&mut self.account.port, 1..=65535).w(120);
+                                ui.row().w_fill().gap(12).items_start().children(|ui| {
+                                    ui.field(t("account.hub"))
+                                        .required()
+                                        .children(|ui| {
+                                            ui.text_input(&mut self.account.hub)
+                                                .placeholder(t("account.hubPlaceholder"))
+                                                .w_fill();
+                                        });
+                                    ui.field(t("account.user"))
+                                        .required()
+                                        .children(|ui| {
+                                            ui.text_input(&mut self.account.user)
+                                                .placeholder(t("account.userPlaceholder"))
+                                                .w_fill();
+                                        });
                                 });
-                            });
-                            ui.field(t("account.host"))
-                                .description(t("account.hostHint"))
-                                .required()
-                                .children(|ui| {
-                                    ui.text_input(&mut self.account.host)
-                                        .placeholder(t("account.hostPlaceholder"))
+                                let password_label = if editing.is_some() {
+                                    format!(
+                                        "{}{}",
+                                        t("account.password"),
+                                        t("account.passwordKeep")
+                                    )
+                                } else {
+                                    t("account.password").to_owned()
+                                };
+                                ui.field(password_label).children(|ui| {
+                                    ui.text_input(&mut self.account.password)
+                                        .password()
+                                        .revealable()
+                                        .placeholder(t("account.passwordPlaceholder"))
                                         .w_fill();
                                 });
-                            ui.row().w_fill().gap(12).items_start().children(|ui| {
-                                ui.field(t("account.hub"))
-                                    .required()
-                                    .children(|ui| {
-                                        ui.text_input(&mut self.account.hub)
-                                            .placeholder(t("account.hubPlaceholder"))
-                                            .w_fill();
+                                let nic_names: Vec<String> = self
+                                    .overview
+                                    .as_ref()
+                                    .map(|o| model::nic_names(&o.nics))
+                                    .unwrap_or_default();
+                                let nic_options: Vec<(String, String)> = if nic_names.is_empty() {
+                                    vec![(String::new(), t("account.noNic").to_owned())]
+                                } else {
+                                    nic_names
+                                        .iter()
+                                        .map(|name| (name.clone(), name.clone()))
+                                        .collect()
+                                };
+                                ui.row().w_fill().gap(8).items_end().children(|ui| {
+                                    ui.field(t("account.nic")).children(|ui| {
+                                        let mut selected = self.account.nic.clone();
+                                        if ui
+                                            .select(&mut selected, &nic_options)
+                                            .w_fill()
+                                            .changed()
+                                        {
+                                            self.account.nic = selected;
+                                        }
                                     });
-                                ui.field(t("account.user"))
-                                    .required()
-                                    .children(|ui| {
-                                        ui.text_input(&mut self.account.user)
-                                            .placeholder(t("account.userPlaceholder"))
-                                            .w_fill();
-                                    });
-                            });
-                            let password_label = if editing.is_some() {
-                                format!(
-                                    "{}{}",
-                                    t("account.password"),
-                                    t("account.passwordKeep")
-                                )
-                            } else {
-                                t("account.password").to_owned()
-                            };
-                            ui.field(password_label).children(|ui| {
-                                ui.text_input(&mut self.account.password)
-                                    .password()
-                                    .revealable()
-                                    .placeholder(t("account.passwordPlaceholder"))
-                                    .w_fill();
-                            });
-                            let nic_names: Vec<String> = self
-                                .overview
-                                .as_ref()
-                                .map(|o| model::nic_names(&o.nics))
-                                .unwrap_or_default();
-                            let nic_options: Vec<(String, String)> = if nic_names.is_empty() {
-                                vec![(String::new(), t("account.noNic").to_owned())]
-                            } else {
-                                nic_names
-                                    .iter()
-                                    .map(|name| (name.clone(), name.clone()))
-                                    .collect()
-                            };
-                            ui.row().w_fill().gap(8).items_end().children(|ui| {
-                                ui.field(t("account.nic")).children(|ui| {
-                                    let mut selected = self.account.nic.clone();
                                     if ui
-                                        .select(&mut selected, &nic_options)
-                                        .w_fill()
-                                        .changed()
+                                        .button(t("account.createNic"))
+                                        .ghost()
+                                        .icon(IconName::Plus)
+                                        .disabled(self.busy.is_some() || self.nic_pending.is_some())
+                                        .loading(self.nic_pending.is_some())
+                                        .clicked()
                                     {
-                                        self.account.nic = selected;
+                                        open_nic_from_account = true;
                                     }
                                 });
-                                if ui
-                                    .button(t("account.createNic"))
-                                    .ghost()
-                                    .icon(IconName::Plus)
-                                    .disabled(self.busy.is_some() || self.nic_pending.is_some())
-                                    .loading(self.nic_pending.is_some())
-                                    .clicked()
-                                {
-                                    open_nic_from_account = true;
-                                }
-                            });
-                            ui.flow().gap(18).items_center().children(|ui| {
-                                ui.switch(&mut self.account.encrypted, t("account.tls"));
-                                ui.switch(&mut self.account.compress, t("account.compress"));
-                                ui.switch(
-                                    &mut self.account.no_udp_accel,
-                                    t("account.noUdpAccel"),
-                                );
-                                widgets::info_icon(ui, t("account.udpTip"));
-                                ui.field(t("account.maxTcp")).children(|ui| {
-                                    ui.number_input(&mut self.account.max_tcp, 1..=32).w(110);
+                                ui.flow().gap(18).items_center().children(|ui| {
+                                    ui.switch(&mut self.account.encrypted, t("account.tls"));
+                                    ui.switch(&mut self.account.compress, t("account.compress"));
+                                    ui.switch(
+                                        &mut self.account.no_udp_accel,
+                                        t("account.noUdpAccel"),
+                                    );
+                                    widgets::info_icon(ui, t("account.udpTip"));
+                                    ui.field(t("account.maxTcp")).children(|ui| {
+                                        ui.number_input(&mut self.account.max_tcp, 1..=32).w(110);
+                                    });
                                 });
-                            });
-                        }
+                            }
+                        });
                         ui.separator();
                         ui.row().w_fill().justify_end().gap(8).children(|ui| {
                             if ui

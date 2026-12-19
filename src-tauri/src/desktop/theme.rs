@@ -2,8 +2,11 @@
 
 use cpui::{Bitmap, Color, Theme};
 
-const ICON_PNG: &[u8] = include_bytes!("../../icons/32x32.png");
-const WINDOW_ICON_PNG: &[u8] = include_bytes!("../../icons/128x128.png");
+// Use the canonical 512px artwork everywhere. The smaller legacy assets were
+// generated from a different placeholder and some desktop environments kept
+// selecting that cached image for the application window.
+const ICON_PNG: &[u8] = include_bytes!("../../icons/icon.png");
+const WINDOW_ICON_PNG: &[u8] = include_bytes!("../../icons/icon.png");
 
 pub fn icon_bitmap() -> Bitmap {
     Bitmap::from_png(ICON_PNG).unwrap_or_else(|_| fallback_icon())
@@ -66,6 +69,7 @@ fn win11() -> Theme {
         success: Color::hex(0x0f7b0f),
         warning: Color::hex(0x9d5d00),
         danger: Color::hex(0xc42b1c),
+        accent_foreground: Color::hex(0xffffff),
         ..base
     }
 }
@@ -88,6 +92,7 @@ fn deepin() -> Theme {
         success: Color::hex(0x16a34a),
         warning: Color::hex(0xd97706),
         danger: Color::hex(0xe5484d),
+        accent_foreground: Color::hex(0xffffff),
         ..base
     }
 }

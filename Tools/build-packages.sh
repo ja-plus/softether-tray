@@ -59,9 +59,9 @@ install -m 0644 Tools/50-softether-tray.rules "$PAYLOAD/etc/polkit-1/rules.d/50-
 install -m 0644 vendor/softether-client/ReadMeFirst_License.txt "$PAYLOAD/usr/share/doc/softether-tray/SoftEther-LICENSE.txt"
 install -m 0644 vendor/cpui-desktop/LICENSE "$PAYLOAD/usr/share/doc/softether-tray/CPUI-LICENSE.txt"
 install -m 0644 vendor/cpui-desktop/NOTICE "$PAYLOAD/usr/share/doc/softether-tray/CPUI-NOTICE.txt"
-install -m 0644 src-tauri/icons/32x32.png "$PAYLOAD/usr/share/icons/hicolor/32x32/apps/$PKG.png"
-install -m 0644 src-tauri/icons/128x128.png "$PAYLOAD/usr/share/icons/hicolor/128x128/apps/$PKG.png"
-install -m 0644 src-tauri/icons/128x128@2x.png "$PAYLOAD/usr/share/icons/hicolor/256x256/apps/$PKG.png"
+install -m 0644 src-tauri/icons/icon.png "$PAYLOAD/usr/share/icons/hicolor/32x32/apps/$PKG.png"
+install -m 0644 src-tauri/icons/icon.png "$PAYLOAD/usr/share/icons/hicolor/128x128/apps/$PKG.png"
+install -m 0644 src-tauri/icons/icon.png "$PAYLOAD/usr/share/icons/hicolor/256x256/apps/$PKG.png"
 install -m 0644 src-tauri/icons/icon.png "$PAYLOAD/usr/share/icons/hicolor/512x512/apps/$PKG.png"
 # Desktop environments resolve Icon=soft-ether-tray from the desktop file.
 # Keep an alias for the executable/app-id name for older desktop caches.
