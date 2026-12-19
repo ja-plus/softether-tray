@@ -1,4 +1,4 @@
-use cpui::{CursorIcon, IconName, Style, Tone, Ui};
+use cpui::{Color, CursorIcon, IconName, Style, Tone, Ui};
 
 use crate::desktop::app::{Modal, Page, TrayApp};
 use crate::desktop::model;
@@ -187,7 +187,10 @@ impl TrayApp {
                 };
                 let bg = if enabled { theme.accent } else { theme.muted };
                 let fg = if enabled {
-                    theme.accent_foreground
+                    // Keep the primary action readable on the blue Deepin/
+                    // Win11 accent surface even when the platform theme's
+                    // automatic contrast calculation chooses black.
+                    Color::hex(0xffffff)
                 } else {
                     theme.muted_foreground
                 };

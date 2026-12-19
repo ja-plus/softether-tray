@@ -9,7 +9,7 @@ mod profiles;
 mod routes;
 mod settings;
 
-use cpui::{IconName, Style, Tone, Ui};
+use cpui::{Color, IconName, Style, Tone, Ui};
 
 use crate::desktop::ops;
 use softether_tray_lib::client_dir::ClientSource;
@@ -167,7 +167,22 @@ impl TrayApp {
                         } else {
                             (t("app.badge.offline"), Tone::Neutral)
                         };
-                        ui.badge(text).tone(tone);
+                        if active {
+                            ui.container(
+                                Style::row()
+                                    .px(8)
+                                    .py(2)
+                                    .rounded(9999)
+                                    .bg(Color::hex(0xffffff).alpha(0.22)),
+                            )
+                            .children(|ui| {
+                                ui.text(text)
+                                    .text_sm()
+                                    .text_color(Color::hex(0xffffff));
+                            });
+                        } else {
+                            ui.badge(text).tone(tone);
+                        }
                     }
                 }) {
                     next_page = Some(page);
