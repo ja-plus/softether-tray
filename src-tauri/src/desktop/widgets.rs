@@ -200,7 +200,7 @@ pub fn caption_button(ui: &mut Ui<'_>, icon: IconName, close: bool, style_name: 
         .children_with_response(|ui| {
             ui.icon(icon)
                 .size(if mac { 8.0 } else { 13.0 })
-                .text_color(if mac && close { Color::hex(0).alpha(0.0) } else { ink });
+                .text_color(ink);
         });
     if response.hovered() {
         ui.set_cursor(CursorIcon::Pointer);
