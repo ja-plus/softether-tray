@@ -152,7 +152,7 @@ jobs:
             -e RPM_ASSET -e RPM_NAME \
             -v "$GITHUB_WORKSPACE:/w:ro" \
             fedora:latest \
-            bash -c 'dnf install -y "/w/$RPM_ASSET" && rpm -q "$RPM_NAME" && test -x /usr/bin/softether-tray && test -x /usr/lib/softether-tray/client/vpnclient && test -x /usr/libexec/softether-tray/softether-tray-net'
+            bash -c 'dnf install -y "/w/$RPM_ASSET" && rpm -q "$RPM_NAME" && test -x /usr/bin/soft-ether-tray && test -x /usr/lib/softether-tray/client/vpnclient && test -x /usr/libexec/softether-tray/softether-tray-net'
 
       - name: Ensure the GitHub release exists
         env:
