@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Builds the native CPUI binary and packages it as .deb and .rpm.
 #
-# SKIP_BUILD=1 reuses src-tauri/target/release/softether-tray (or BIN=...).
+# SKIP_BUILD=1 reuses app/target/release/softether-tray (or BIN=...).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -n1)"
+VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -n1)"
 ARCH="${ARCH:-$(dpkg --print-architecture)}"
 case "$ARCH" in
     amd64) RPMARCH="${RPMARCH:-x86_64}" ;;
@@ -15,14 +15,14 @@ case "$ARCH" in
     *) RPMARCH="${RPMARCH:-$ARCH}" ;;
 esac
 PKG="soft-ether-tray"
-BIN="${BIN:-$ROOT/src-tauri/target/release/softether-tray}"
-DIST="$ROOT/src-tauri/target/release/bundle"
+BIN="${BIN:-$ROOT/app/target/release/softether-tray}"
+DIST="$ROOT/app/target/release/bundle"
 DEBDIR="$DIST/deb"
 RPMDIR="$DIST/rpm"
 WORK="$DIST/.packaging"
 
 if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
-    (cd src-tauri && cargo build --release --locked)
+    (cd app && cargo build --release --locked)
 fi
 if [[ ! -x "$BIN" ]]; then
     echo "missing executable: $BIN" >&2
@@ -59,14 +59,14 @@ install -m 0644 Tools/50-softether-tray.rules "$PAYLOAD/etc/polkit-1/rules.d/50-
 install -m 0644 vendor/softether-client/ReadMeFirst_License.txt "$PAYLOAD/usr/share/doc/softether-tray/SoftEther-LICENSE.txt"
 install -m 0644 vendor/cpui-desktop/LICENSE "$PAYLOAD/usr/share/doc/softether-tray/CPUI-LICENSE.txt"
 install -m 0644 vendor/cpui-desktop/NOTICE "$PAYLOAD/usr/share/doc/softether-tray/CPUI-NOTICE.txt"
-install -m 0644 src-tauri/icons/32x32.png "$PAYLOAD/usr/share/icons/hicolor/32x32/apps/$PKG.png"
-install -m 0644 src-tauri/icons/128x128.png "$PAYLOAD/usr/share/icons/hicolor/128x128/apps/$PKG.png"
-install -m 0644 src-tauri/icons/128x128@2x.png "$PAYLOAD/usr/share/icons/hicolor/256x256/apps/$PKG.png"
-install -m 0644 src-tauri/icons/icon.png "$PAYLOAD/usr/share/icons/hicolor/512x512/apps/$PKG.png"
+install -m 0644 app/icons/32x32.png "$PAYLOAD/usr/share/icons/hicolor/32x32/apps/$PKG.png"
+install -m 0644 app/icons/128x128.png "$PAYLOAD/usr/share/icons/hicolor/128x128/apps/$PKG.png"
+install -m 0644 app/icons/128x128@2x.png "$PAYLOAD/usr/share/icons/hicolor/256x256/apps/$PKG.png"
+install -m 0644 app/icons/icon.png "$PAYLOAD/usr/share/icons/hicolor/512x512/apps/$PKG.png"
 # Desktop environments resolve Icon=soft-ether-tray from the desktop file.
 # Keep an alias for the executable/app-id name for older desktop caches.
-install -m 0644 src-tauri/icons/icon.png "$PAYLOAD/usr/share/icons/hicolor/512x512/apps/softether-tray.png"
-install -m 0644 src-tauri/icons/icon.png "$PAYLOAD/usr/share/pixmaps/soft-ether-tray.png"
+install -m 0644 app/icons/icon.png "$PAYLOAD/usr/share/icons/hicolor/512x512/apps/softether-tray.png"
+install -m 0644 app/icons/icon.png "$PAYLOAD/usr/share/pixmaps/soft-ether-tray.png"
 
 COMMENT="SoftEther VPN 客户端托盘 GUI"
 sed \

@@ -52,7 +52,7 @@ jobs:
           TAG: ${{ steps.target.outputs.tag }}
         run: |
           TAG_VERSION="${TAG#v}"
-          CARGO_VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' src-tauri/Cargo.toml | head -n1)
+          CARGO_VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' app/Cargo.toml | head -n1)
 
           if [ "$CARGO_VERSION" != "$TAG_VERSION" ]; then
             echo "::error::Tag $TAG does not match project version $CARGO_VERSION"
@@ -65,7 +65,7 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri -> target
+          workspaces: app -> target
 
       - name: Install system dependencies
         run: |
@@ -87,7 +87,7 @@ jobs:
       - name: Normalize package filenames
         id: package
         run: |
-          DEB=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' -print -quit)
+          DEB=$(find app/target/release/bundle/deb -maxdepth 1 -name '*.deb' -print -quit)
           if [ -z "$DEB" ]; then
             echo "::error::No .deb produced"
             exit 1
@@ -117,7 +117,7 @@ jobs:
           ASSET="${PKGNAME}_${VERSION}_${ARCH}.deb"
           cp "$DEB" "$GITHUB_WORKSPACE/$ASSET"
 
-          RPM=$(find src-tauri/target/release/bundle/rpm -maxdepth 1 -name '*.rpm' -print -quit)
+          RPM=$(find app/target/release/bundle/rpm -maxdepth 1 -name '*.rpm' -print -quit)
           if [ -z "$RPM" ]; then
             echo "::error::No .rpm produced"
             exit 1

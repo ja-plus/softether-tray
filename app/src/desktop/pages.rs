@@ -19,7 +19,7 @@ use super::app::{AutoState, Modal, Page, ToastTone, TrayApp};
 use super::strings::t;
 use super::widgets;
 
-static APP_ICON: LazyLock<cpui::Bitmap> = LazyLock::new(super::theme::icon_bitmap);
+static APP_ICON: LazyLock<cpui::Bitmap> = LazyLock::new(super::theme::app_icon_bitmap);
 
 impl TrayApp {
     pub fn render_sidebar(&mut self, ui: &mut Ui<'_>) {

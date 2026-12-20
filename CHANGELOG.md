@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Renamed the Rust crate directory from `src-tauri` to `app`, since the application no longer depends on Tauri.
+- Refreshed the README screenshots for the CPUI interface.
+
+### Fixed
+
+- The sidebar app icon now uses the high-resolution bitmap and stays sharp on HiDPI displays.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added

@@ -46,12 +46,12 @@ Reading status uses the current user's `vpncmd`. Changing routes, starting the s
 
 ## Development
 
-This project uses CPUI, a native immediate-mode UI rendered on the CPU. There is no Node/Vue front-end, WebKit process or GPU requirement: the Rust backend lives in `src-tauri/src/` and the native interface builds on it under `src-tauri/src/desktop/`.
+This project uses CPUI, a native immediate-mode UI rendered on the CPU. There is no Node/Vue front-end, WebKit process or GPU requirement: the Rust backend lives in `app/src/` and the native interface builds on it under `app/src/desktop/`.
 
 This project was developed with assistance from AI tools.
 
 ```bash
-cargo run --manifest-path src-tauri/Cargo.toml
+cargo run --manifest-path app/Cargo.toml
 ```
 
 Build the installer packages:
@@ -60,10 +60,10 @@ Build the installer packages:
 Tools/build-packages.sh
 ```
 
-The artifacts are under `src-tauri/target/release/bundle/deb/` and `src-tauri/target/release/bundle/rpm/`.
+The artifacts are under `app/target/release/bundle/deb/` and `app/target/release/bundle/rpm/`.
 
 Rust tests:
 
 ```bash
-cd src-tauri && cargo test --lib
+cd app && cargo test --lib
 ```

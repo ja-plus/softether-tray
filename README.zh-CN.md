@@ -46,12 +46,12 @@ vpn-tracy
 
 ## 开发
 
-本项目基于 CPUI 原生即时模式界面框架，界面完全由 CPU 光栅渲染，不再包含 Node/Vue 前端、WebKit 进程或 GPU 依赖：Rust 后端位于 `src-tauri/src/`，原生界面位于 `src-tauri/src/desktop/`。
+本项目基于 CPUI 原生即时模式界面框架，界面完全由 CPU 光栅渲染，不再包含 Node/Vue 前端、WebKit 进程或 GPU 依赖：Rust 后端位于 `app/src/`，原生界面位于 `app/src/desktop/`。
 
 本项目在开发过程中使用了 AI 工具协助完成。
 
 ```bash
-cargo run --manifest-path src-tauri/Cargo.toml
+cargo run --manifest-path app/Cargo.toml
 ```
 
 构建安装包：
@@ -60,10 +60,10 @@ cargo run --manifest-path src-tauri/Cargo.toml
 Tools/build-packages.sh
 ```
 
-产物在 `src-tauri/target/release/bundle/deb/` 和 `src-tauri/target/release/bundle/rpm/`。
+产物在 `app/target/release/bundle/deb/` 和 `app/target/release/bundle/rpm/`。
 
 Rust 侧测试：
 
 ```bash
-cd src-tauri && cargo test --lib
+cd app && cargo test --lib
 ```

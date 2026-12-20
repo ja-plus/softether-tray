@@ -1,6 +1,6 @@
 target/
 dist/
 node_modules
-src-tauri/gen/
+app/gen/
 docs/screenshots/
 .workbuddy/

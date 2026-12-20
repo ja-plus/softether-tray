@@ -3,10 +3,17 @@
 use cpui::{Bitmap};
 
 const ICON_PNG: &[u8] = include_bytes!("../../icons/32x32.png");
+const APP_ICON_PNG: &[u8] = include_bytes!("../../icons/128x128.png");
 const WINDOW_ICON_PNG: &[u8] = include_bytes!("../../icons/128x128.png");
 
 pub fn icon_bitmap() -> Bitmap {
     Bitmap::from_png(ICON_PNG).unwrap_or_else(|_| fallback_icon())
+}
+
+/// High-resolution bitmap for in-app use: the 32 px tray bitmap turns soft
+/// when the sidebar draws it at 48 px on 1.5x displays.
+pub fn app_icon_bitmap() -> Bitmap {
+    Bitmap::from_png(APP_ICON_PNG).unwrap_or_else(|_| icon_bitmap())
 }
 
 pub fn window_icon() -> Bitmap {
