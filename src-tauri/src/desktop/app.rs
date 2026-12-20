@@ -1884,7 +1884,8 @@ impl App for TrayApp {
         };
         ui.set_locale(locale);
         ui.set_appearance(appearance_from_setting(&self.settings.appearance));
-        let background = ui.theme().background;
+        let theme = ui.theme();
+        let background = theme.background.mix(theme.muted, 0.6).mix(theme.accent, 0.025);
         ui.container(Style::column().fill().bg(background))
             .children(|ui| {
                 ui.row().w_fill().h_fill().children(|ui| {
@@ -1896,7 +1897,7 @@ impl App for TrayApp {
                             .overflow_hidden(),
                     )
                     .children(|ui| {
-                        self.render_page(ui);
+                        ui.key(std::mem::discriminant(&self.page), |ui| self.render_page(ui));
                     });
                 });
             });

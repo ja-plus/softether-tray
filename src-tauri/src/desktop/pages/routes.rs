@@ -28,10 +28,9 @@ impl TrayApp {
 
         widgets::card(ui).children(|ui| {
             let theme = ui.theme();
-            ui.row().w_fill().items_center().gap(8).children(|ui| {
+            ui.flow().w_fill().items_center().gap(8).children(|ui| {
                 ui.text(t("settings.subnetSection")).font_medium();
                 ui.badge(self.settings.routes.subnets.len().to_string());
-                ui.spacer();
                 ui.text(t("settings.subnetSectionHint")).text_sm().muted();
             });
 
@@ -112,11 +111,11 @@ impl TrayApp {
                 });
             }
 
-            ui.row().w_fill().gap(8).items_center().children(|ui| {
+            ui.row().w_fill().max_w(440).gap(8).items_center().children(|ui| {
                 if ui
                     .text_input(&mut self.new_subnet)
                     .placeholder(t("settings.subnetPlaceholder"))
-                    .w(300)
+                    .w_fill()
                     .submitted()
                 {
                     add_subnet = true;
@@ -138,7 +137,7 @@ impl TrayApp {
             ui.separator();
 
             ui.text(t("settings.tunnelSection")).font_medium();
-            ui.row().w_fill().gap(20).items_start().children(|ui| {
+            ui.column().w_fill().gap(12).items_start().children(|ui| {
                 ui.column().gap(6).children(|ui| {
                     ui.row().gap(6).items_center().children(|ui| {
                         ui.text(t("settings.mtu")).text_sm();
@@ -148,7 +147,7 @@ impl TrayApp {
                         if ui
                             .number_input(&mut self.settings.routes.mtu, 576..=1500)
                             .step(10)
-                            .w(140)
+                            .w(96)
                             .changed()
                         {
                             mtu_changed = true;

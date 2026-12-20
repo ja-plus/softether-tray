@@ -1,4 +1,4 @@
-use cpui::{Color, CursorIcon, IconName, Style, Tone, Ui};
+use cpui::{BoxShadow, Color, CursorIcon, IconName, Style, Tone, Ui};
 
 use crate::desktop::app::{Modal, Page, TrayApp};
 use crate::desktop::model;
@@ -11,18 +11,70 @@ enum ActionChoice {
     Disconnect(String),
 }
 
+fn traffic_card(
+    ui: &mut Ui<'_>,
+    icon: IconName,
+    title: &str,
+    color: Color,
+    rates: Vec<f32>,
+    bytes: u64,
+    packets: u64,
+) {
+    widgets::plain_card(ui).children(|ui| {
+        ui.row().items_center().gap(6).children(|ui| {
+            ui.icon(icon).size(17).text_color(color);
+            ui.text(title).font_medium();
+        });
+        ui.column().w_fill().gap(2).children(|ui| {
+            let rate = rates.last().copied().unwrap_or_default();
+            ui.text(model::format_rate(rate as f64))
+                .text_size(22)
+                .font_semibold();
+            let total = fmt(
+                "overview.cumulative",
+                &[
+                    ("size", &model::format_bytes(bytes as f64)),
+                    ("packets", &packets.to_string()),
+                ],
+            );
+            ui.text(&total)
+                .text_sm()
+                .muted()
+                .w_fill()
+                .truncate()
+                .tooltip(&total);
+        });
+        widgets::sparkline(ui, rates, color);
+    });
+}
+
+fn endpoint(ui: &mut Ui<'_>, host: &str, hub: &str) {
+    let width = ui.available_width();
+    ui.flow().w_fill().gap_x(18).gap_y(4).children(|ui| {
+        for (icon, label, value) in [
+            (IconName::Globe, t("overview.server"), host),
+            (IconName::Layers, t("overview.hub"), hub),
+        ] {
+            ui.row().max_w(width).items_center().gap(5).children(|ui| {
+                let muted = ui.theme().muted_foreground;
+                ui.icon(icon).size(14).text_color(muted);
+                let value = if value.is_empty() { "—" } else { value };
+                ui.text(format!("{label}  {value}"))
+                    .text_sm()
+                    .truncate()
+                    .tooltip(value);
+            });
+        }
+    });
+}
+
 impl TrayApp {
     pub(super) fn page_overview(&mut self, ui: &mut Ui<'_>) {
-        let mut refresh = false;
         let mut start_service = false;
         let mut create_nic = false;
         let mut switch_other = false;
         let mut go_profiles = false;
         let mut action: Option<ActionChoice> = None;
-        let busy = self.busy.as_deref();
-        let changing_connection = busy.is_some_and(|key| {
-            key.starts_with("connect:") || key.starts_with("disconnect:")
-        });
 
         widgets::page_header(ui, t("overview.title"), |ui| {
             let loading = self.refreshing;
@@ -36,16 +88,19 @@ impl TrayApp {
                 .tooltip(t("overview.refreshTooltip"))
                 .clicked()
             {
-                refresh = true;
+                self.manual_refresh_announce = true;
+                self.spawn_refresh(true);
             }
         });
 
+        let busy = self.busy.as_deref();
+        let changing_connection =
+            busy.is_some_and(|key| key.starts_with("connect:") || key.starts_with("disconnect:"));
         if let Some(text) = self.busy_text.as_deref().filter(|_| !changing_connection) {
             widgets::muted_panel(ui).children(|ui| {
-                ui.row().w_fill().items_center().gap(8).children(|ui| {
+                ui.flow().w_fill().items_center().gap(8).children(|ui| {
                     ui.spinner().size(14);
                     ui.text(text);
-                    ui.spacer();
                     if busy == Some("service") {
                         ui.text(t("overview.busyHint")).text_sm().muted();
                     }
@@ -59,52 +114,43 @@ impl TrayApp {
                 .title(t("overview.readErrorHint"));
         }
 
-        let overview = self.overview.clone();
-        if let Some(overview) = &overview {
-            if !overview.vpncmd_ready {
-                ui.alert(format!(
-                    "{}{}{}",
-                    t("overview.vpncmdMissingPrefix"),
-                    "vpncmd",
-                    t("overview.vpncmdMissingSuffix")
-                ))
-                .warning();
-            }
-            if !overview.service_running {
-                widgets::muted_panel(ui).children(|ui| {
-                    ui.row().w_fill().items_center().gap(12).children(|ui| {
-                        ui.text(t("overview.serviceDown")).w_fill();
-                        if ui
-                            .button(t("overview.startService"))
-                            .primary()
-                            .icon(IconName::Power)
-                            .disabled(self.busy.is_some())
-                            .clicked()
-                        {
-                            start_service = true;
-                        }
-                    });
+        let Some(overview) = self.overview.as_ref() else {
+            if self.overview_error.is_none() {
+                ui.row().w_fill().py(32).justify_center().children(|ui| {
+                    ui.spinner();
                 });
             }
+            return;
+        };
+        if !overview.vpncmd_ready {
+            ui.alert(format!(
+                "{}{}{}",
+                t("overview.vpncmdMissingPrefix"),
+                "vpncmd",
+                t("overview.vpncmdMissingSuffix")
+            ))
+            .warning();
+        }
+        if !overview.service_running {
+            widgets::muted_panel(ui).children(|ui| {
+                ui.row().w_fill().items_center().gap(12).children(|ui| {
+                    ui.text(t("overview.serviceDown")).w_fill();
+                    if ui
+                        .button(t("overview.startService"))
+                        .primary()
+                        .icon(IconName::Power)
+                        .disabled(self.busy.is_some())
+                        .clicked()
+                    {
+                        start_service = true;
+                    }
+                });
+            });
         }
 
-        let snapshot = overview.as_ref().and_then(|o| o.snapshot.clone());
-        let accounts = overview
-            .as_ref()
-            .map(|o| o.accounts.clone())
-            .unwrap_or_default();
-        let service_running = overview
-            .as_ref()
-            .map(|o| o.service_running)
-            .unwrap_or(false);
-        let vpncmd_ready = overview
-            .as_ref()
-            .map(|o| o.vpncmd_ready)
-            .unwrap_or(false);
-        let nics_empty = overview
-            .as_ref()
-            .map(|o| o.nics.is_empty())
-            .unwrap_or(true);
+        let snapshot = overview.snapshot.as_deref();
+        let accounts = &overview.accounts;
+        let service_running = overview.service_running;
         let connecting_name = accounts
             .iter()
             .find(|a| {
@@ -137,11 +183,8 @@ impl TrayApp {
                 (a.name.clone(), label)
             })
             .collect();
-        let no_nic = service_running && vpncmd_ready && nics_empty;
-
-        let blocked_reason = if overview.is_none() {
-            ""
-        } else if !service_running {
+        let no_nic = service_running && overview.vpncmd_ready && overview.nics.is_empty();
+        let blocked_reason = if !service_running {
             t("overview.connectNeedsService")
         } else if accounts.is_empty() {
             t("overview.connectNeedsProfile")
@@ -153,10 +196,13 @@ impl TrayApp {
 
         widgets::card(ui).children(|ui| {
             let theme = ui.theme();
-            ui.row().w_fill().items_center().gap(20).children(|ui| {
-                let (label, icon, enabled) = if let Some(snapshot) = &snapshot {
+            let gap = if ui.available_width() < 440.0 { 12 } else { 20 };
+            ui.row().w_fill().items_center().gap(gap).children(|ui| {
+                let (label, icon, enabled) = if let Some(snapshot) = snapshot {
                     (
-                        if self.busy.as_deref() == Some(format!("disconnect:{}", snapshot.name).as_str()) {
+                        if self.busy.as_deref()
+                            == Some(format!("disconnect:{}", snapshot.name).as_str())
+                        {
                             t("common.disconnecting").to_owned()
                         } else {
                             t("common.disconnect").to_owned()
@@ -168,7 +214,9 @@ impl TrayApp {
                     (
                         if self.busy.as_deref() == Some(format!("connect:{name}").as_str()) {
                             t("common.connecting").to_owned()
-                        } else if self.busy.as_deref() == Some(format!("disconnect:{name}").as_str()) {
+                        } else if self.busy.as_deref()
+                            == Some(format!("disconnect:{name}").as_str())
+                        {
                             t("common.disconnecting").to_owned()
                         } else {
                             t("common.disconnect").to_owned()
@@ -177,8 +225,8 @@ impl TrayApp {
                         self.busy.is_none(),
                     )
                 } else {
-                    let busy_connecting =
-                        self.busy.as_deref() == Some(format!("connect:{selected_account}").as_str());
+                    let busy_connecting = self.busy.as_deref()
+                        == Some(format!("connect:{selected_account}").as_str());
                     (
                         if busy_connecting {
                             t("common.connecting").to_owned()
@@ -198,23 +246,23 @@ impl TrayApp {
                 } else {
                     theme.muted_foreground
                 };
+                let halo = if enabled {
+                    bg.alpha(0.12)
+                } else {
+                    theme.border.alpha(0.4)
+                };
                 let (_, response) = ui
                     .container(
                         Style::column()
-                            .size(104, 104)
-                            .rounded(52)
+                            .size(96, 96)
+                            .rounded(48)
                             .items_center()
                             .justify_center()
                             .gap(6)
-                            .bg(bg),
+                            .bg(bg)
+                            .box_shadow(BoxShadow::new(0, halo).spread(5)),
                     )
-                    .hover(move |s| {
-                        if enabled {
-                            s.bg(theme.accent_hover)
-                        } else {
-                            s
-                        }
-                    })
+                    .hover(move |s| if enabled { s.bg(theme.accent_hover) } else { s })
                     .children_with_response(|ui| {
                         if changing_connection {
                             ui.spinner().size(24);
@@ -227,7 +275,7 @@ impl TrayApp {
                     ui.set_cursor(CursorIcon::Pointer);
                 }
                 if response.clicked() && enabled {
-                    if let Some(snapshot) = &snapshot {
+                    if let Some(snapshot) = snapshot {
                         action = Some(ActionChoice::Disconnect(snapshot.name.clone()));
                     } else if let Some(name) = &connecting_name {
                         action = Some(ActionChoice::Disconnect(name.clone()));
@@ -236,33 +284,24 @@ impl TrayApp {
                     }
                 }
 
-                ui.column().w_fill().gap(6).children(|ui| {
-                    if let Some(snapshot) = &snapshot {
-                        ui.row().gap(10).items_center().children(|ui| {
-                            ui.text(&snapshot.name).text_size(20).font_medium();
+                ui.column().w_fill().gap(9).children(|ui| {
+                    if let Some(snapshot) = snapshot {
+                        ui.row().w_fill().gap(10).items_center().children(|ui| {
                             ui.badge(t("status.connected")).success();
-                        });
-                        ui.row().gap(16).children(|ui| {
-                            ui.text(format!("{} {}", t("overview.server"), snapshot.host))
-                                .text_sm()
-                                .muted();
-                            ui.text(format!(
-                                "{} {}",
-                                t("overview.hub"),
-                                if snapshot.hub.is_empty() { "—" } else { &snapshot.hub }
-                            ))
-                            .text_sm()
-                            .muted();
                             if let Some(since) = snapshot.connected_since {
                                 let seconds = (chrono::Local::now().timestamp() - since).max(0);
-                                ui.text(fmt(
-                                    "overview.connectedFor",
-                                    &[("duration", &model::format_duration(seconds))],
-                                ))
-                                .text_sm()
-                                .muted();
+                                let muted = ui.theme().muted_foreground;
+                                ui.icon(IconName::Clock).size(14).text_color(muted);
+                                ui.text(model::format_duration(seconds)).text_sm().muted();
                             }
                         });
+                        ui.text(&snapshot.name)
+                            .text_size(20)
+                            .font_semibold()
+                            .w_fill()
+                            .truncate()
+                            .tooltip(&snapshot.name);
+                        endpoint(ui, &snapshot.host, &snapshot.hub);
                     } else {
                         ui.row().gap(10).items_center().children(|ui| {
                             if connecting_name.is_some() {
@@ -274,10 +313,17 @@ impl TrayApp {
                             }
                         });
                         if !accounts.is_empty() {
-                            ui.select(&mut selected_account, &options)
-                                .w(260)
-                                .disabled(!service_running)
-                                .changed();
+                            ui.column().w_fill().max_w(420).children(|ui| {
+                                ui.select(&mut selected_account, &options)
+                                    .w_fill()
+                                    .disabled(!service_running)
+                                    .changed();
+                            });
+                            if let Some(account) =
+                                accounts.iter().find(|a| a.name == selected_account)
+                            {
+                                endpoint(ui, &account.host, &account.hub);
+                            }
                             if !blocked_reason.is_empty() {
                                 ui.text(blocked_reason).text_sm().muted();
                             }
@@ -341,96 +387,53 @@ impl TrayApp {
             });
         });
 
-        if let Some(overview) = &overview {
-            if !overview.route_warnings.is_empty() {
-                ui.alert(model::join_warnings(&overview.route_warnings)).warning();
-            }
+        if !overview.route_warnings.is_empty() {
+            ui.alert(model::join_warnings(&overview.route_warnings))
+                .warning();
         }
 
-        let rx_rates: Vec<f32> = self.rates.iter().map(|(rx, _)| *rx).collect();
-        let tx_rates: Vec<f32> = self.rates.iter().map(|(_, tx)| *tx).collect();
-        let current_rate = self.rates.last().copied().unwrap_or((0.0, 0.0));
+        let (rx_rates, tx_rates) = self.rates.iter().copied().unzip();
         let theme = ui.theme();
-        let accent = theme.accent;
-        let ok = theme.success;
-        let routes = overview
-            .as_ref()
-            .map(|o| o.routes.clone())
-            .unwrap_or_default();
-        let iface = overview.as_ref().and_then(|o| o.iface.clone());
-        let iface_ipv4 = overview.as_ref().and_then(|o| o.iface_ipv4.clone());
-        let iface_mtu = overview.as_ref().and_then(|o| o.iface_mtu);
+        let routes = &overview.routes;
+        let iface = overview.iface.as_deref();
+        ui.row().w_fill().items_stretch().gap(14).children(|ui| {
+            traffic_card(
+                ui,
+                IconName::ArrowDown,
+                t("overview.download"),
+                theme.accent,
+                rx_rates,
+                snapshot.map_or(0, |s| s.rx_bytes),
+                snapshot.map_or(0, |s| s.rx_packets),
+            );
+            traffic_card(
+                ui,
+                IconName::ArrowUp,
+                t("overview.upload"),
+                theme.success,
+                tx_rates,
+                snapshot.map_or(0, |s| s.tx_bytes),
+                snapshot.map_or(0, |s| s.tx_packets),
+            );
+        });
 
-        ui.grid(280).gap(12).children(|ui| {
-            widgets::plain_card(ui).children(|ui| {
-                ui.row().w_fill().justify_between().items_center().children(|ui| {
-                    ui.text(t("overview.download")).text_sm().muted();
-                    ui.text(fmt(
-                        "overview.cumulative",
-                        &[
-                            (
-                                "size",
-                                &model::format_bytes(
-                                    snapshot.as_ref().map(|s| s.rx_bytes as f64).unwrap_or(0.0),
-                                ),
-                            ),
-                            (
-                                "packets",
-                                &snapshot.as_ref().map(|s| s.rx_packets).unwrap_or(0).to_string(),
-                            ),
-                        ],
-                    ))
-                    .text_sm()
-                    .muted();
-                });
-                ui.text(model::format_rate(current_rate.0 as f64))
-                    .text_size(20)
-                    .font_medium();
-                widgets::sparkline(ui, &rx_rates, accent);
-            });
-
-            widgets::plain_card(ui).children(|ui| {
-                ui.row().w_fill().justify_between().items_center().children(|ui| {
-                    ui.text(t("overview.upload")).text_sm().muted();
-                    ui.text(fmt(
-                        "overview.cumulative",
-                        &[
-                            (
-                                "size",
-                                &model::format_bytes(
-                                    snapshot.as_ref().map(|s| s.tx_bytes as f64).unwrap_or(0.0),
-                                ),
-                            ),
-                            (
-                                "packets",
-                                &snapshot.as_ref().map(|s| s.tx_packets).unwrap_or(0).to_string(),
-                            ),
-                        ],
-                    ))
-                    .text_sm()
-                    .muted();
-                });
-                ui.text(model::format_rate(current_rate.1 as f64))
-                    .text_size(20)
-                    .font_medium();
-                widgets::sparkline(ui, &tx_rates, ok);
-            });
-
-            widgets::plain_card(ui).children(|ui| {
-                ui.text(t("overview.routes")).text_sm().muted();
-                ui.text(fmt(
+        widgets::plain_card(ui).children(|ui| {
+            ui.flow().w_fill().gap(8).items_center().children(|ui| {
+                ui.icon(IconName::Diagram).size(17).text_color(theme.accent);
+                ui.text(t("overview.routes")).font_medium();
+                ui.badge(fmt(
                     "overview.routeCount",
                     &[("n", &routes.len().to_string())],
-                ))
-                .text_size(20)
-                .font_medium();
-                ui.text(match &iface {
+                ));
+                ui.text(match iface {
                     Some(iface) => fmt("overview.viaIface", &[("iface", iface)]),
                     None => t("overview.noTunnel").to_owned(),
                 })
                 .text_sm()
                 .muted();
-                ui.column().gap(2).children(|ui| {
+            });
+            if !routes.is_empty() {
+                ui.flow().w_fill().gap_x(18).gap_y(4).children(|ui| {
                     for route in routes.iter().take(4) {
                         ui.text(route).text_sm().mono().muted();
                     }
@@ -438,69 +441,67 @@ impl TrayApp {
                         ui.text("…").text_sm().muted();
                     }
                 });
-            });
+            }
 
-            if let Some(snapshot) = &snapshot {
-                widgets::plain_card(ui).children(|ui| {
-                    ui.text(t("overview.attributes")).text_sm().muted();
-                    if let Some(iface) = &iface {
+            if let Some(snapshot) = snapshot {
+                ui.separator();
+                ui.flow().w_fill().gap(8).items_center().children(|ui| {
+                    ui.icon(IconName::Server).size(17).text_color(theme.accent);
+                    ui.text(t("overview.attributes")).font_medium();
+                    if let Some(iface) = iface {
                         ui.text(format!(
                             "{} {} · {} · MTU {}",
                             t("overview.interface"),
                             iface,
-                            iface_ipv4
-                                .clone()
-                                .unwrap_or_else(|| t("common.noIpv4").to_owned()),
-                            iface_mtu
+                            overview.iface_ipv4.as_deref().unwrap_or(t("common.noIpv4")),
+                            overview
+                                .iface_mtu
                                 .map(|m| m.to_string())
                                 .unwrap_or_else(|| "—".into())
                         ))
-                        .text_sm();
+                        .text_sm()
+                        .muted();
                     }
-                    ui.flow().gap(6).children(|ui| {
-                        if model::is_yes(Some(&snapshot.udp_accel)) {
-                            ui.badge(format!(
-                                "{} {}",
-                                t("overview.udpAccel"),
-                                t("overview.active")
-                            ))
-                            .warning();
-                        } else {
-                            ui.badge(format!(
-                                "{} {}",
-                                t("overview.udpAccel"),
-                                t("overview.inactive")
-                            ));
-                        }
-                        ui.badge(fmt(
-                            "overview.tcpConnections",
-                            &[(
-                                "n",
-                                if snapshot.tcp_connections.is_empty() {
-                                    "—"
-                                } else {
-                                    &snapshot.tcp_connections
-                                },
-                            )],
+                });
+                ui.flow().gap(6).children(|ui| {
+                    if model::is_yes(Some(&snapshot.udp_accel)) {
+                        ui.badge(format!(
+                            "{} {}",
+                            t("overview.udpAccel"),
+                            t("overview.active")
+                        ))
+                        .warning();
+                    } else {
+                        ui.badge(format!(
+                            "{} {}",
+                            t("overview.udpAccel"),
+                            t("overview.inactive")
                         ));
-                        let encrypted = model::localize_flag(Some(&snapshot.encrypted));
-                        let text = if encrypted.is_empty() {
-                            t("overview.encryptionUnknown").to_owned()
-                        } else {
-                            encrypted
-                        };
-                        ui.badge(text);
-                    });
+                    }
+                    ui.badge(fmt(
+                        "overview.tcpConnections",
+                        &[(
+                            "n",
+                            if snapshot.tcp_connections.is_empty() {
+                                "—"
+                            } else {
+                                &snapshot.tcp_connections
+                            },
+                        )],
+                    ));
+                    let encrypted = model::localize_flag(Some(&snapshot.encrypted));
+                    let text = if encrypted.is_empty() {
+                        t("overview.encryptionUnknown").to_owned()
+                    } else {
+                        fmt("overview.encryption", &[("state", &encrypted)])
+                    };
+                    ui.badge(text);
                 });
             }
         });
 
         if selected_account != self.selected_account && !selected_account.is_empty() {
             self.selected_account = selected_account.clone();
-        }
-        if refresh {
-            self.manual_refresh_announce = true;
-            self.spawn_refresh(true);
         }
         if start_service {
             self.spawn_service(true);

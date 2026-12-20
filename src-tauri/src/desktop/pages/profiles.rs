@@ -117,7 +117,7 @@ impl TrayApp {
                         .as_ref()
                         .and_then(|o| o.vpn_dir.clone())
                         .unwrap_or_default(),
-                    label: t("profiles.currentClient").to_owned(),
+                    label: String::new(),
                     current: true,
                     source,
                     accounts: rows,
@@ -206,8 +206,15 @@ impl TrayApp {
             }
             card.children(|ui| {
                 let theme = ui.theme();
-                ui.row().w_fill().items_center().gap(8).children(|ui| {
-                    ui.text(&group.label).font_medium();
+                ui.flow().w_fill().items_center().gap(8).children(|ui| {
+                    if !group.label.is_empty() {
+                        ui.text(&group.label).font_medium();
+                    }
+                    if group.current {
+                        ui.badge(t("profiles.currentClient")).success();
+                    } else {
+                        ui.badge(t("profiles.otherClient"));
+                    }
                     if group.dir.is_empty() {
                         ui.text(t("common.notFound")).text_sm().muted();
                     } else if ui
@@ -219,12 +226,6 @@ impl TrayApp {
                     {
                         action = Some(ProfileAction::OpenDir(group.dir.clone()));
                     }
-                    ui.spacer();
-                    if group.current {
-                        ui.badge(t("profiles.currentClient")).success();
-                    } else {
-                        ui.badge(t("profiles.otherClient"));
-                    }
                 });
                 if group.accounts.is_empty() {
                     widgets::centered_empty(
@@ -233,25 +234,32 @@ impl TrayApp {
                         t("profiles.noAccounts"),
                         t("overview.noAccountsHint"),
                     );
-                    if group.current
-                        && ui
-                            .button(t("profiles.createFirst"))
-                            .primary()
-                            .small()
-                            .icon(IconName::Plus)
-                            .disabled(self.busy.is_some())
-                            .clicked()
-                    {
-                        action = Some(ProfileAction::NewAccount);
+                    if group.current {
+                        ui.row().w_fill().justify_center().children(|ui| {
+                            if ui
+                                .button(t("profiles.createFirst"))
+                                .primary()
+                                .small()
+                                .icon(IconName::Plus)
+                                .disabled(self.busy.is_some())
+                                .clicked()
+                            {
+                                action = Some(ProfileAction::NewAccount);
+                            }
+                        });
                     }
                 } else {
+                    let layout = if ui.available_width() < 470.0 {
+                        Style::column()
+                    } else {
+                        Style::row().items_center()
+                    };
                     for account in &group.accounts {
                         let active = group.current
                             && snapshot_name.as_deref() == Some(account.name.as_str());
-                        let row_style = Style::row()
+                        let row_style = layout
                             .w_fill()
-                            .items_center()
-                            .gap(12)
+                            .gap(8)
                             .p(10)
                             .rounded(theme.radius)
                             .bg(if active {
@@ -286,7 +294,7 @@ impl TrayApp {
                                         ui.badge(t("profiles.noPassword")).warning();
                                     }
                                 });
-                                ui.flow().gap(12).children(|ui| {
+                                ui.flow().gap_x(12).gap_y(3).children(|ui| {
                                     ui.text(format!("{}:{}", account.host, account.port))
                                         .text_sm()
                                         .mono()

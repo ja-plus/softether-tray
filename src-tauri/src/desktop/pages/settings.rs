@@ -57,42 +57,49 @@ impl TrayApp {
         let mut change_stop_client = false;
 
         widgets::page_header(ui, t("settings.title"), |_ui| {});
-        widgets::subtitle(
-            ui,
-            fmt("settings.subtitle", &[("dir", &self.config_dir)]),
-        );
+        widgets::subtitle(ui, fmt("settings.subtitle", &[("dir", &self.config_dir)]));
 
-        // Language.
-        let current_locale = self.settings.locale.clone();
+        // Keep both sets of choices aligned when their labels fit beside them.
         widgets::card(ui).children(|ui| {
-            ui.text(t("settings.language")).font_medium();
-            ui.flow().gap(8).children(|ui| {
-                for (value, label) in [
-                    ("zh", t("settings.languageZh")),
-                    ("en", t("settings.languageEn")),
-                ] {
-                    if choice_card(ui, current_locale == value, label) {
-                        picked_locale = Some(value.to_owned());
-                    }
-                }
-            });
-        });
-
-        // Appearance.
-        let current_appearance = self.settings.appearance.clone();
-        widgets::card(ui).children(|ui| {
-            ui.text(t("settings.appearance")).font_medium();
-            ui.flow().gap(8).children(|ui| {
-                for (value, label) in [
-                    ("system", t("settings.appearanceSystem")),
-                    ("light", t("settings.appearanceLight")),
-                    ("dark", t("settings.appearanceDark")),
-                ] {
-                    if choice_card(ui, current_appearance == value, label) {
-                        picked_appearance = Some(value.to_owned());
-                    }
-                }
-            });
+            let language = [
+                ("zh", t("settings.languageZh")),
+                ("en", t("settings.languageEn")),
+            ];
+            let appearance = [
+                ("system", t("settings.appearanceSystem")),
+                ("light", t("settings.appearanceLight")),
+                ("dark", t("settings.appearanceDark")),
+            ];
+            let layout = if ui.available_width() >= 500.0 {
+                Style::row().items_center().justify_between()
+            } else {
+                Style::column()
+            };
+            for (label, options, current, picked) in [
+                (
+                    t("settings.language"),
+                    &language[..],
+                    &self.settings.locale,
+                    &mut picked_locale,
+                ),
+                (
+                    t("settings.appearance"),
+                    &appearance[..],
+                    &self.settings.appearance,
+                    &mut picked_appearance,
+                ),
+            ] {
+                ui.container(layout.w_fill().gap(8)).children(|ui| {
+                    ui.text(label).font_medium();
+                    ui.flow().gap(8).children(|ui| {
+                        for &(value, label) in options {
+                            if choice_card(ui, current == value, label) {
+                                *picked = Some(value.to_owned());
+                            }
+                        }
+                    });
+                });
+            }
         });
 
         // Defaults and startup.
@@ -101,16 +108,14 @@ impl TrayApp {
             .as_ref()
             .map(|o| o.accounts.clone())
             .unwrap_or_default();
-        let account_options: Vec<(Option<String>, String)> = std::iter::once((
-            None,
-            t("settings.noAccount").to_owned(),
-        ))
-        .chain(
-            accounts
-                .iter()
-                .map(|a| (Some(a.name.clone()), a.name.clone())),
-        )
-        .collect();
+        let account_options: Vec<(Option<String>, String)> =
+            std::iter::once((None, t("settings.noAccount").to_owned()))
+                .chain(
+                    accounts
+                        .iter()
+                        .map(|a| (Some(a.name.clone()), a.name.clone())),
+                )
+                .collect();
         let mut truncated_account = picked_account
             .clone()
             .filter(|name| accounts.iter().any(|a| &a.name == name));
@@ -119,7 +124,7 @@ impl TrayApp {
             ui.field(t("settings.activeAccount")).children(|ui| {
                 if ui
                     .select(&mut truncated_account, &account_options)
-                    .w(320)
+                    .w_fill()
                     .changed()
                 {
                     picked_account = truncated_account.clone();
@@ -152,12 +157,7 @@ impl TrayApp {
             ) {
                 change_notifications = true;
             }
-            if widgets::switch_row(
-                ui,
-                t("settings.autostart"),
-                None,
-                &mut autostart,
-            ) {
+            if widgets::switch_row(ui, t("settings.autostart"), None, &mut autostart) {
                 autostart_changed = true;
             }
             ui.separator();
@@ -191,7 +191,7 @@ impl TrayApp {
                 if ui
                     .text_input(&mut self.settings.diag_target)
                     .placeholder(t("diag.targetPlaceholder"))
-                    .w(360)
+                    .w_fill()
                     .changed()
                 {
                     diag_changed = true;

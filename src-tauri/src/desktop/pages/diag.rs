@@ -28,26 +28,40 @@ impl TrayApp {
         };
 
         widgets::card(ui).children(|ui| {
-            ui.row().w_fill().gap(12).items_end().children(|ui| {
+            let stacked = ui.available_width() < 500.0;
+            let layout = if stacked {
+                Style::column()
+            } else {
+                Style::row().items_end()
+            };
+            ui.container(layout.w_fill().gap(12)).children(|ui| {
                 ui.field(t("diag.target")).children(|ui| {
                     ui.text_input(&mut self.diag_target)
                         .placeholder(&placeholder)
                         .w_fill();
                 });
-                ui.field(t("diag.count")).children(|ui| {
-                    ui.number_input(&mut self.diag_count, 1..=100).w(110);
+                ui.row().items_end().gap(12).children(|ui| {
+                    ui.column().w(144).children(|ui| {
+                        ui.field(t("diag.count")).children(|ui| {
+                            ui.number_input(&mut self.diag_count, 1..=100).w_fill();
+                        });
+                    });
+                    let running = self.diag_running;
+                    let disabled = running || effective_target.is_empty();
+                    let button = ui
+                        .button(if running {
+                            t("diag.running")
+                        } else {
+                            t("diag.start")
+                        })
+                        .primary()
+                        .icon(IconName::Play)
+                        .disabled(disabled)
+                        .loading(running);
+                    if button.clicked() {
+                        start = true;
+                    }
                 });
-                let running = self.diag_running;
-                let disabled = running || effective_target.is_empty();
-                let button = ui
-                    .button(if running { t("diag.running") } else { t("diag.start") })
-                    .primary()
-                    .icon(IconName::Play)
-                    .disabled(disabled)
-                    .loading(running);
-                if button.clicked() {
-                    start = true;
-                }
             });
             let current = match (&iface, &ipv4, mtu) {
                 (Some(iface), ip, mtu) => {
@@ -69,76 +83,87 @@ impl TrayApp {
             }
         });
 
-        let results = self.diag_results.clone();
+        let results = &self.diag_results;
         widgets::card(ui).children(|ui| {
-            ui.row().w_fill().justify_between().items_center().children(|ui| {
-                ui.text(t("diag.recent")).font_medium();
-                ui.text(fmt(
-                    "diag.countLabel",
-                    &[("n", &results.len().to_string())],
-                ))
-                .text_sm()
-                .muted();
-            });
+            ui.row()
+                .w_fill()
+                .justify_between()
+                .items_center()
+                .children(|ui| {
+                    ui.text(t("diag.recent")).font_medium();
+                    ui.text(fmt("diag.countLabel", &[("n", &results.len().to_string())]))
+                        .text_sm()
+                        .muted();
+                });
             if results.is_empty() {
-                widgets::centered_empty(
-                    ui,
-                    IconName::Timer,
-                    t("diag.empty"),
-                    t("diag.subtitle"),
-                );
+                widgets::centered_empty(ui, IconName::Timer, t("diag.empty"), t("diag.subtitle"));
             } else {
-                let header_style = Style::row()
+                let compact = ui.available_width() < 520.0;
+                let theme = ui.theme();
+                let row = Style::row()
                     .w_fill()
                     .gap(8)
                     .px(8)
                     .py(6)
-                    .rounded(ui.theme().radius_sm)
-                    .bg(ui.theme().muted);
-                let theme = ui.theme();
-                ui.container(header_style).children(|ui| {
-                    let muted = theme.muted_foreground;
-                    ui.text(t("diag.targetCol")).text_sm().text_color(muted).w(150);
-                    ui.text(t("diag.qualityCol")).text_sm().text_color(muted).w(90);
-                    ui.text(t("diag.lossCol")).text_sm().text_color(muted).w(55);
-                    ui.text(t("diag.avgCol")).text_sm().text_color(muted).w(80);
-                    ui.text(t("diag.minmaxCol")).text_sm().text_color(muted).w(105);
-                    ui.text(t("diag.packetsCol")).text_sm().text_color(muted).w_fill();
-                });
-                for item in &results {
+                    .items_center()
+                    .rounded(theme.radius_sm);
+                let metrics = [
+                    ("diag.lossCol", 44),
+                    ("diag.avgCol", 74),
+                    ("diag.minmaxCol", 100),
+                    ("diag.packetsCol", 75),
+                ];
+                if !compact {
+                    ui.container(row.bg(theme.muted)).children(|ui| {
+                        ui.text(t("diag.targetCol")).text_sm().muted().w_fill();
+                        ui.text(t("diag.qualityCol")).text_sm().muted().w(82);
+                        for (label, width) in metrics {
+                            ui.text(t(label)).text_sm().muted().w(width);
+                        }
+                    });
+                }
+                for item in results {
                     let (kind, text) = model::diag_quality(item);
-                    ui.container(
-                        Style::row()
-                            .w_fill()
-                            .gap(8)
-                            .px(8)
-                            .py(7)
-                            .items_center()
-                            .border(1, theme.border)
-                            .rounded(theme.radius_sm),
-                    )
-                    .children(|ui| {
-                        ui.text(&item.target).text_sm().mono().w(150).truncate();
-                        ui.container(Style::row().w(90)).children(|ui| {
-                            ui.badge(text).tone(widgets::tone_for(kind));
-                        });
-                        ui.text(format!("{:.0}%", item.loss_percent)).text_sm().w(55);
-                        ui.text(match item.rtt_avg_ms {
+                    let values = [
+                        format!("{:.0}%", item.loss_percent),
+                        match item.rtt_avg_ms {
                             Some(value) => format!("{value:.1} ms"),
                             None => "—".into(),
-                        })
-                        .text_sm()
-                        .w(80);
-                        ui.text(match (item.rtt_min_ms, item.rtt_max_ms) {
+                        },
+                        match (item.rtt_min_ms, item.rtt_max_ms) {
                             (Some(min), Some(max)) => format!("{min:.1} / {max:.1}"),
                             _ => "—".into(),
-                        })
-                        .text_sm()
-                        .w(105);
-                        ui.text(format!("{} / {}", item.received, item.sent))
+                        },
+                        format!("{} / {}", item.received, item.sent),
+                    ];
+                    let target = |ui: &mut Ui<'_>| {
+                        ui.text(&item.target)
                             .text_sm()
-                            .w_fill();
-                    });
+                            .mono()
+                            .w_fill()
+                            .truncate()
+                            .tooltip(&item.target);
+                        ui.row().w(82).children(|ui| {
+                            ui.badge(text).tone(widgets::tone_for(kind));
+                        });
+                    };
+                    if compact {
+                        widgets::muted_panel(ui).children(|ui| {
+                            ui.row().w_fill().items_center().children(target);
+                            ui.flow().gap_x(16).gap_y(4).children(|ui| {
+                                for ((label, _), value) in metrics.into_iter().zip(values) {
+                                    ui.text(format!("{}  {value}", t(label))).text_sm();
+                                }
+                            });
+                        });
+                    } else {
+                        ui.container(row).children(|ui| {
+                            target(ui);
+                            for ((_, width), value) in metrics.into_iter().zip(values) {
+                                ui.text(value).text_sm().w(width);
+                            }
+                        });
+                    }
                 }
             }
         });

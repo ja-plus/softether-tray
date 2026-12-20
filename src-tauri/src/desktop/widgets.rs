@@ -1,20 +1,25 @@
 //! Small shared visual pieces built from CPUI widgets.
 
-use cpui::{Align, Color, Container, CursorIcon, IconName, Sizing, Style, Theme, Tone, Ui};
+use cpui::{
+    Align, Color, ColorStop, Container, CursorIcon, FillRule, GradientShape, IconName, Path, Rect,
+    Sizing, Style, Theme, Tone, Ui,
+};
+
+use super::strings::t;
 
 pub fn page_header(
     ui: &mut Ui<'_>,
     title: impl std::fmt::Display,
     right: impl FnOnce(&mut Ui<'_>),
 ) {
-    ui.row()
+    ui.flow()
         .w_fill()
         .items_center()
         .justify_between()
-        .gap(12)
+        .gap(8)
         .children(|ui| {
             ui.heading(title);
-            ui.row().gap(8).items_center().children(right);
+            ui.flow().gap(8).items_center().children(right);
         });
 }
 
@@ -32,7 +37,7 @@ pub fn card<'u, 'a>(ui: &'u mut Ui<'a>) -> Container<'u, 'a> {
             .bg(t.surface)
             .border(1, t.border)
             .rounded(t.radius_lg)
-            .shadow(10, 2, t.shadow),
+            .shadow(5, 1, t.shadow),
     )
 }
 
@@ -102,7 +107,13 @@ pub fn selectable_card(
         });
     let (_, response) = ui
         .container(style)
-        .hover(move |s| s.bg(if selected { t.accent.alpha(0.13) } else { t.muted }))
+        .hover(move |s| {
+            s.bg(if selected {
+                t.accent.alpha(0.13)
+            } else {
+                t.muted
+            })
+        })
         .children_with_response(|ui| children(ui));
     if response.hovered() {
         ui.set_cursor(CursorIcon::Pointer);
@@ -115,39 +126,64 @@ pub fn nav_button(
     icon: IconName,
     label: &str,
     active: bool,
-    trailing: impl FnOnce(&mut Ui<'_>),
+    compact: bool,
+    connected: Option<bool>,
 ) -> bool {
-    let t = ui.theme();
-    let fg = if active { t.accent_foreground } else { t.muted_foreground };
-    let bg = if active {
-        t.accent
+    let theme = ui.theme();
+    let fg = if active {
+        theme.accent
     } else {
-        Color::hex(0).alpha(0.0)
+        theme.foreground.mix(theme.muted_foreground, 0.55)
     };
+    let mut style = Style::row()
+        .w_fill()
+        .items_center()
+        .gap(7)
+        .h(38)
+        .rounded(theme.radius);
+    style = if compact {
+        style.justify_center()
+    } else {
+        style.px(10)
+    };
+    if active {
+        style = style.bg(theme.accent.alpha(0.11));
+    }
     let (_, response) = ui
-        .container(
-            Style::row()
-                .w_fill()
-                .items_center()
-                .gap(8)
-                .px(10)
-                .py(8)
-                .rounded(t.radius)
-                .bg(bg),
-        )
+        .container(style)
         .hover(move |s| {
             if active {
                 s
             } else {
-                s.bg(t.foreground.alpha(0.06))
+                s.bg(theme.foreground.alpha(0.06))
             }
         })
         .children_with_response(|ui| {
-            ui.icon(icon).size(15).text_color(fg);
-            ui.text(label).text_color(fg);
-            ui.spacer();
-            trailing(ui);
+            ui.icon(icon).size(17).text_color(fg);
+            if !compact {
+                ui.text(label).text_color(fg);
+                if let Some(online) = connected {
+                    ui.spacer();
+                    if online {
+                        ui.badge(t("app.badge.connected")).success();
+                    } else {
+                        ui.badge(t("app.badge.offline"));
+                    }
+                }
+            }
         });
+    if compact {
+        if let Some(online) = connected {
+            let status = if online {
+                t("status.connected")
+            } else {
+                t("status.disconnected")
+            };
+            ui.tooltip(&response, format!("{label} · {status}"));
+        } else {
+            ui.tooltip(&response, label);
+        }
+    }
     if response.hovered() {
         ui.set_cursor(CursorIcon::Pointer);
     }
@@ -169,70 +205,85 @@ pub fn switch_row(
     value: &mut bool,
 ) -> bool {
     let changed = std::cell::Cell::new(false);
-    ui.row()
-        .w_fill()
-        .items_center()
-        .gap(12)
-        .children(|ui| {
-            ui.column().gap(2).w_fill().children(|ui| {
-                ui.text(label);
-                if let Some(description) = description {
-                    ui.text(description).text_sm().muted();
-                }
-            });
-            if ui.switch(value, "").changed() {
-                changed.set(true);
+    ui.row().w_fill().items_center().gap(12).children(|ui| {
+        ui.column().gap(2).w_fill().children(|ui| {
+            ui.text(label);
+            if let Some(description) = description {
+                ui.text(description).text_sm().muted();
             }
         });
+        if ui.switch(value, "").changed() {
+            changed.set(true);
+        }
+    });
     changed.get()
 }
 
-pub fn sparkline(ui: &mut Ui<'_>, values: &[f32], color: Color) {
-    let values = values.to_vec();
-    let base = ui.theme().border_strong;
-    ui.canvas(Sizing::FILL, 44)
+pub fn sparkline(ui: &mut Ui<'_>, values: Vec<f32>, color: Color) {
+    let base = ui.theme().border;
+    ui.canvas(Sizing::FILL, 48)
         .pointer_events_none()
         .paint(move |p| {
             let (w, h) = p.size();
-            let base_y = h - 2.0;
-            // Dashed baseline.
-            let mut x = 0.0;
-            while x < w {
-                p.line((x, base_y), ((x + 4.0).min(w), base_y), 1.0, base);
-                x += 8.0;
+            let base_y = h - 3.0;
+            for y in [3.0, h / 2.0, base_y] {
+                p.line((0.0, y), (w, y), 1.0, base.alpha(0.55));
             }
-            if values.len() < 2 {
+            if values.len() < 2 || w <= 6.0 {
                 return;
             }
-            let max = values
-                .iter()
-                .copied()
-                .fold(1.0_f32, f32::max)
-                .max(1.0);
-            let step = w / (values.len() - 1) as f32;
-            let mut previous = None;
+            let max = values.iter().copied().fold(1.0_f32, f32::max);
+            let step = (w - 6.0) / (values.len() - 1) as f32;
+            let mut area = Path::new();
+            area.move_to(3.0, base_y);
+            let mut previous = (3.0, base_y);
             for (index, value) in values.iter().enumerate() {
-                let x = index as f32 * step;
+                let x = 3.0 + index as f32 * step;
                 let y = base_y - (value / max) * (h - 6.0);
-                if let Some((px, py)) = previous {
-                    p.line((px, py), (x, y), 1.5, color);
+                area.line_to(x, y);
+                if index > 0 {
+                    p.line(previous, (x, y), 1.75, color);
                 }
-                previous = Some((x, y));
+                previous = (x, y);
             }
+            area.line_to(previous.0, base_y).close();
+            p.fill_path_gradient(
+                &area,
+                FillRule::NonZero,
+                GradientShape::Linear(180.0),
+                &[
+                    ColorStop::new(color.alpha(0.22), 0.0),
+                    ColorStop::new(color.alpha(0.01), 1.0),
+                ],
+                Rect::new(0.0, 0.0, w, h),
+            );
+            p.circle(previous, 1.5, 2.5, color);
         });
 }
 
 pub fn centered_empty(ui: &mut Ui<'_>, icon: IconName, title: &str, description: &str) {
     ui.column()
         .w_fill()
-        .py(24)
+        .p(18)
         .items_center()
         .gap(6)
         .children(|ui| {
-            let color = ui.theme().muted_foreground;
-            ui.icon(icon).size(26).text_color(color);
-            ui.text(title).font_medium();
-            ui.text(description).text_sm().muted().text_align(Align::Center);
+            let color = ui.theme().accent;
+            ui.container(
+                Style::row()
+                    .size(44, 44)
+                    .rounded(22)
+                    .bg(color.alpha(0.09))
+                    .items_center()
+                    .justify_center(),
+            )
+            .children(|ui| {
+                ui.icon(icon).size(22).text_color(color);
+            });
+            ui.text(title).font_medium().text_align(Align::Center);
+            ui.text(description)
+                .text_sm()
+                .muted()
+                .text_align(Align::Center);
         });
 }
-

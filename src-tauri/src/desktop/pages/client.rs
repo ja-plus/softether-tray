@@ -112,11 +112,16 @@ impl TrayApp {
                     t("client.customNote"),
                 ),
             ];
-            ui.grid(200).gap(8).children(|ui| {
+            let layout = if ui.available_width() >= 720.0 {
+                Style::row().items_stretch()
+            } else {
+                Style::column()
+            };
+            ui.container(layout.w_fill().gap(8)).children(|ui| {
                 for (option, title, note) in options {
                     let selected = source_pick == option;
                     let clicked = widgets::selectable_card(ui, selected, |ui| {
-                        ui.row().gap(6).items_center().children(|ui| {
+                        ui.flow().gap(6).items_center().children(|ui| {
                             ui.container(
                                 Style::row()
                                     .size(14, 14)
@@ -176,14 +181,7 @@ impl TrayApp {
 
             match source {
                 softether_tray_lib::client_dir::ClientSource::Bundled => {
-                    ui.container(
-                        Style::column()
-                            .w_fill()
-                            .pl(10)
-                            .gap(4)
-                            .border(1, ui.theme().border),
-                    )
-                    .children(|ui| {
+                    widgets::muted_panel(ui).children(|ui| {
                         let dir = bundled
                             .as_ref()
                             .map(|b| b.dir.as_str())
@@ -209,14 +207,7 @@ impl TrayApp {
                     });
                 }
                 softether_tray_lib::client_dir::ClientSource::Detected => {
-                    ui.container(
-                        Style::column()
-                            .w_fill()
-                            .pl(10)
-                            .gap(6)
-                            .border(1, ui.theme().border),
-                    )
-                    .children(|ui| {
+                    widgets::muted_panel(ui).children(|ui| {
                         let mut selected = self.settings.vpn_dir.clone().unwrap_or_default();
                         let select_options: Vec<(String, String)> = detected
                             .iter()
@@ -274,14 +265,7 @@ impl TrayApp {
                     });
                 }
                 softether_tray_lib::client_dir::ClientSource::Custom => {
-                    ui.container(
-                        Style::column()
-                            .w_fill()
-                            .pl(10)
-                            .gap(6)
-                            .border(1, ui.theme().border),
-                    )
-                    .children(|ui| {
+                    widgets::muted_panel(ui).children(|ui| {
                         ui.row().w_fill().gap(8).items_end().children(|ui| {
                             ui.field(t("client.customDirLabel")).children(|ui| {
                                 let response = ui

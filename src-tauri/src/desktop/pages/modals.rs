@@ -168,7 +168,8 @@ impl TrayApp {
                         // Keep the dialog title and action row outside this
                         // viewport. Only the form body should move when the
                         // account form is taller than the available space.
-                        ui.scroll().w_fill().h(560).children(|ui| {
+                        let form_height = (ui.window_size().1 - 180.0).clamp(140.0, 560.0);
+                        ui.scroll().w_fill().h(form_height).gap(12).children(|ui| {
                             if loading {
                                 ui.row().gap(8).items_center().children(|ui| {
                                     ui.spinner().size(14);
@@ -184,7 +185,7 @@ impl TrayApp {
                                                 .w_fill();
                                         });
                                     ui.field(t("account.port")).required().children(|ui| {
-                                        ui.number_input(&mut self.account.port, 1..=65535).w(120);
+                                        ui.number_input(&mut self.account.port, 1..=65535).w_fill();
                                     });
                                 });
                                 ui.field(t("account.host"))
@@ -262,17 +263,20 @@ impl TrayApp {
                                         open_nic_from_account = true;
                                     }
                                 });
-                                ui.flow().gap(18).items_center().children(|ui| {
+                                ui.separator();
+                                ui.flow().gap(12).items_center().children(|ui| {
                                     ui.switch(&mut self.account.encrypted, t("account.tls"));
                                     ui.switch(&mut self.account.compress, t("account.compress"));
+                                });
+                                ui.row().gap(8).items_center().children(|ui| {
                                     ui.switch(
                                         &mut self.account.no_udp_accel,
                                         t("account.noUdpAccel"),
                                     );
                                     widgets::info_icon(ui, t("account.udpTip"));
-                                    ui.field(t("account.maxTcp")).children(|ui| {
-                                        ui.number_input(&mut self.account.max_tcp, 1..=32).w(110);
-                                    });
+                                });
+                                ui.field(t("account.maxTcp")).children(|ui| {
+                                    ui.number_input(&mut self.account.max_tcp, 1..=32).w(110);
                                 });
                             }
                         });
