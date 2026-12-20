@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-20
+
 ### Added
 
 - Appearance setting with three choices — Follow system (default), Light and Dark — applied immediately and remembered across restarts.
@@ -199,7 +201,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows 11 (Fluent) and Deepin 25 interface styles.
 - Bundled SoftEther client binaries, polkit policy, and privileged network helper.
 
-[Unreleased]: https://github.com/ja-plus/softether-tray/compare/v0.5.5...HEAD
+[Unreleased]: https://github.com/ja-plus/softether-tray/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/ja-plus/softether-tray/compare/v0.5.5...v0.6.0
 [0.5.5]: https://github.com/ja-plus/softether-tray/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/ja-plus/softether-tray/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/ja-plus/softether-tray/compare/v0.5.2...v0.5.3
