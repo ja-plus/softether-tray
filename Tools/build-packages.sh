@@ -149,10 +149,6 @@ cp -a "$PAYLOAD/." %{buildroot}/
 %dir /usr/share/icons/hicolor/512x512/apps
 %dir /usr/share/icons/hicolor/scalable
 %dir /usr/share/icons/hicolor/scalable/apps
-%dir /usr/share/polkit-1
-%dir /usr/share/polkit-1/actions
-%dir /etc/polkit-1
-%dir /etc/polkit-1/rules.d
 /usr/bin/$PKG
 /usr/lib/softether-tray/client/vpnclient
 /usr/lib/softether-tray/client/vpncmd
