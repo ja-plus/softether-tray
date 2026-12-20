@@ -1,4 +1,4 @@
-//! Immediate-mode views for every page, the title bar, sidebar and dialogs.
+//! Immediate-mode views for every page, the sidebar and dialogs.
 
 mod client;
 mod diag;
@@ -16,85 +16,11 @@ use softether_tray_lib::client_dir::ClientSource;
 
 use super::app::{AutoState, Modal, Page, ToastTone, TrayApp};
 use super::strings::t;
-use super::theme;
 use super::widgets;
 
 const SIDEBAR_WIDTH: f32 = 214.0;
 
 impl TrayApp {
-    pub fn render_titlebar(&mut self, ui: &mut Ui<'_>) {
-        let theme_now = ui.theme();
-        let maximized = ui.window_maximized();
-        let status = match &self.overview {
-            Some(overview) => {
-                let state = if overview.snapshot.is_some() {
-                    format!(
-                        " · {} · {}",
-                        overview
-                            .snapshot
-                            .as_ref()
-                            .map(|s| s.name.as_str())
-                            .unwrap_or(""),
-                        t("status.connected")
-                    )
-                } else {
-                    format!(" · {}", t("status.disconnected"))
-                };
-                format!("SoftEther Tray{state}")
-            }
-            None => "SoftEther Tray".to_owned(),
-        };
-
-        let titlebar_icon = theme::titlebar_icon();
-        ui.row()
-            .w_fill()
-            .h(46)
-            .px(16)
-            .gap(10)
-            .items_center()
-            .bg(theme_now.surface)
-            .drag_window()
-            .children(|ui| {
-                ui.container(
-                    Style::row()
-                        .size(28, 28)
-                        .rounded(8)
-                        .bg(theme_now.accent)
-                        .items_center()
-                        .justify_center(),
-                )
-                .children(|ui| {
-                    ui.image(&titlebar_icon)
-                        .size(20, 20)
-                        .alt("SoftEther Tray");
-                });
-                ui.text(&status).text_sm().font_medium().truncate();
-                ui.spacer();
-                ui.row().gap(2).items_center().children(|ui| {
-                    if widgets::caption_button(ui, IconName::Minus, false) {
-                        ui.minimize_window();
-                    }
-                    if widgets::caption_button(
-                        ui,
-                        if maximized {
-                            IconName::WindowRestore
-                        } else {
-                            IconName::WindowMaximize
-                        },
-                        false,
-                    ) {
-                        ui.set_window_maximized(!maximized);
-                    }
-                    if widgets::caption_button(ui, IconName::Close, true) {
-                        ui.request_close();
-                    }
-                });
-            });
-        let border = ui.theme().border;
-        ui.container(Style::row().w_fill().h(1).bg(border))
-            .children(|_| {});
-    }
-
     pub fn render_sidebar(&mut self, ui: &mut Ui<'_>) {
         let theme_now = ui.theme();
         let connected = self

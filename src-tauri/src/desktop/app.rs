@@ -6,9 +6,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use cpui::{
-    App, AppControl, Appearance, Edges, Locale, Options, Style, Ui, Waker, Window,
-};
+use cpui::{App, AppControl, Appearance, Locale, Options, Style, Ui, Waker, Window};
 use cpui_desktop::{SingleInstance, Tray, TrayEvent, TrayItem, TrayMenu};
 use cpui_notify::{Notification, Notifications};
 use softether_tray_lib::accounts::AccountInput;
@@ -450,25 +448,232 @@ fn show_main(app: &mut AppControl<'_>, settings: &Settings, token: Option<&str>)
     }
 }
 
+pub fn appearance_from_setting(value: &str) -> Appearance {
+    match value {
+        "light" => Appearance::Light,
+        "dark" => Appearance::Dark,
+        _ => Appearance::System,
+    }
+}
+
 pub fn window_options(settings: &Settings) -> Options {
+    let (width, height, min_width, min_height) = initial_window_size();
     let locale = if settings.locale.eq_ignore_ascii_case("en") {
         Locale::en()
     } else {
         Locale::zh_cn()
     };
     Options::new("SoftEther Tray")
-        // Match the former Tauri window's CSS viewport. CPUI sizes are logical
-        // pixels, so this remains 1120x880 on HiDPI displays as well.
-        .size(1120, 880)
-        .min_size(900, 640)
-        .decorations(false)
+        .size(width, height)
+        .min_size(min_width, min_height)
         .centered()
         // Match soft-ether-tray.desktop so the compositor can associate the
         // window with the installed desktop icon instead of a generic app.
         .app_id("soft-ether-tray")
-        .appearance(Appearance::Light)
+        .appearance(appearance_from_setting(&settings.appearance))
         .icon(theme::window_icon())
         .locale(locale)
+}
+
+fn initial_window_size() -> (f32, f32, f32, f32) {
+    let (screen_width, screen_height) = screen_size_logical().unwrap_or((1280.0, 800.0));
+    window_size_for_screen(screen_width, screen_height)
+}
+
+fn window_size_for_screen(screen_width: f32, screen_height: f32) -> (f32, f32, f32, f32) {
+    let width = (screen_width * 0.624)
+        .min(896.0)
+        .min((screen_width - 48.0).max(480.0));
+    let height = (screen_height * 0.656)
+        .min(704.0)
+        .min((screen_height - 96.0).max(400.0));
+    let min_width = (width * 0.8).max(480.0).min(width);
+    let min_height = (height * 0.8).max(400.0).min(height);
+    (width, height, min_width, min_height)
+}
+
+fn screen_size_logical() -> Option<(f32, f32)> {
+    if let Some((width, height)) = std::env::var("WAYLAND_DISPLAY")
+        .ok()
+        .and_then(|_| wayland_screen_size())
+    {
+        return Some((width, height));
+    }
+    let (width, height) = x11_screen_size()?;
+    let scale = desktop_scale_factor();
+    Some((width / scale, height / scale))
+}
+
+fn wayland_screen_size() -> Option<(f32, f32)> {
+    if let Some(output) = command_output("wlr-randr", &[]) {
+        if let Some(size) = parse_wlr_screen_size(&output) {
+            return Some(size);
+        }
+    }
+    if let Some(output) = command_output("kscreen-doctor", &["-o"]) {
+        if let Some(size) = parse_kscreen_size(&output) {
+            return Some(size);
+        }
+    }
+    None
+}
+
+fn command_output(program: &str, args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new(program)
+        .args(args)
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn parse_wlr_screen_size(text: &str) -> Option<(f32, f32)> {
+    let mut scale = desktop_scale_factor();
+    for line in text.lines() {
+        if let Some(value) = line.trim().strip_prefix("Scale:") {
+            if let Ok(output_scale) = value.trim().parse::<f32>() {
+                if output_scale.is_finite() && output_scale > 0.0 {
+                    scale = output_scale;
+                }
+            }
+        }
+        if line.contains("current") {
+            if let Some((width, height)) = parse_resolution(line) {
+                return Some((width / scale, height / scale));
+            }
+        }
+    }
+    None
+}
+
+fn parse_kscreen_size(text: &str) -> Option<(f32, f32)> {
+    let scale = desktop_scale_factor();
+    text.lines().find_map(|line| {
+        if !line.contains(" connected") {
+            return None;
+        }
+        parse_resolution(line).map(|(width, height)| (width / scale, height / scale))
+    })
+}
+
+fn parse_resolution(text: &str) -> Option<(f32, f32)> {
+    text.split(|c: char| !c.is_ascii_digit() && c != 'x')
+        .find_map(|part| {
+            let (width, height) = part.split_once('x')?;
+            Some((width.parse().ok()?, height.parse().ok()?))
+        })
+}
+
+fn x11_screen_size() -> Option<(f32, f32)> {
+    let output = std::process::Command::new("xrandr")
+        .arg("--current")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.lines().find_map(|line| {
+        if !line.contains(" connected") {
+            return None;
+        }
+        line.split_whitespace().find_map(|part| {
+            let (width, remainder) = part.split_once('x')?;
+            let height = remainder.split(['+', ' ']).next()?;
+            Some((width.parse::<f32>().ok()?, height.parse::<f32>().ok()?))
+        })
+    })
+}
+
+fn desktop_scale_factor() -> f32 {
+    for variable in ["GDK_SCALE", "QT_SCALE_FACTOR"] {
+        if let Ok(value) = std::env::var(variable) {
+            if let Ok(scale) = value.parse::<f32>() {
+                if scale.is_finite() && scale > 0.0 {
+                    return scale;
+                }
+            }
+        }
+    }
+
+    if let Some(text) = command_output("xrdb", &["-query"]) {
+        for line in text.lines() {
+            if let Some(value) = line.strip_prefix("Xft.dpi:") {
+                if let Ok(dpi) = value.trim().parse::<f32>() {
+                    if dpi.is_finite() && dpi > 0.0 {
+                        return dpi / 96.0;
+                    }
+                }
+            }
+        }
+    }
+
+    1.0
+}
+
+#[cfg(test)]
+mod window_size_tests {
+    use super::{parse_resolution, parse_wlr_screen_size, window_size_for_screen};
+
+    #[test]
+    fn initial_window_scales_with_available_logical_screen_size() {
+        let (wide_width, wide_height, _, _) = window_size_for_screen(1440.0, 960.0);
+        let (small_width, small_height, _, _) = window_size_for_screen(960.0, 640.0);
+
+        assert!(wide_width > small_width);
+        assert!(wide_height > small_height);
+        assert!(wide_width <= 896.0);
+        assert!(wide_height <= 704.0);
+    }
+
+    #[test]
+    fn initial_window_matches_former_minimum_size() {
+        let (width, height, _, _) = window_size_for_screen(1440.0, 960.0);
+
+        assert!((width - 896.0).abs() < 0.5);
+        assert!((height - 630.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn initial_window_leaves_room_for_system_chrome() {
+        let (width, height, min_width, min_height) = window_size_for_screen(800.0, 600.0);
+
+        assert!(width <= 752.0);
+        assert!(height <= 504.0);
+        assert!(min_width <= width);
+        assert!(min_height <= height);
+    }
+
+    #[test]
+    fn parses_physical_resolution_from_display_output() {
+        assert_eq!(
+            parse_resolution("eDP-1 connected primary 2160x1440+0+0"),
+            Some((2160.0, 1440.0))
+        );
+    }
+
+    #[test]
+    fn parses_wayland_output_scale() {
+        let output = "eDP-1 (enabled)\n  Scale: 1.500000\n  2160x1440 px, 60.000000 Hz (current)";
+
+        assert_eq!(parse_wlr_screen_size(output), Some((1440.0, 960.0)));
+    }
+}
+
+#[cfg(test)]
+mod appearance_tests {
+    use super::appearance_from_setting;
+    use cpui::Appearance;
+
+    #[test]
+    fn maps_saved_appearance_and_falls_back_to_system() {
+        assert_eq!(appearance_from_setting("system"), Appearance::System);
+        assert_eq!(appearance_from_setting("light"), Appearance::Light);
+        assert_eq!(appearance_from_setting("dark"), Appearance::Dark);
+        assert_eq!(appearance_from_setting("unknown"), Appearance::System);
+    }
 }
 
 impl TrayApp {
@@ -1678,14 +1883,10 @@ impl App for TrayApp {
             Locale::zh_cn()
         };
         ui.set_locale(locale);
-        ui.set_toast_insets(Edges {
-            top: 44.0,
-            ..Edges::default()
-        });
+        ui.set_appearance(appearance_from_setting(&self.settings.appearance));
         let background = ui.theme().background;
         ui.container(Style::column().fill().bg(background))
             .children(|ui| {
-                self.render_titlebar(ui);
                 ui.row().w_fill().h_fill().children(|ui| {
                     self.render_sidebar(ui);
                     ui.container(

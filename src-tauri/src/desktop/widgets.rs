@@ -154,34 +154,6 @@ pub fn nav_button(
     response.clicked()
 }
 
-pub fn caption_button(ui: &mut Ui<'_>, icon: IconName, close: bool) -> bool {
-    let t = ui.theme();
-    let hover = if close {
-        t.danger.alpha(0.14)
-    } else {
-        t.foreground.alpha(0.08)
-    };
-    let (_, response) = ui
-        .container(
-            Style::row()
-                .size(28, 28)
-                .rounded(t.radius_sm)
-                .items_center()
-                .justify_center()
-                .bg(Color::hex(0).alpha(0.0)),
-        )
-        .hover(move |s| s.bg(hover))
-        .children_with_response(|ui| {
-            ui.icon(icon)
-                .size(13)
-                .text_color(t.foreground);
-        });
-    if response.hovered() {
-        ui.set_cursor(CursorIcon::Pointer);
-    }
-    response.clicked()
-}
-
 pub fn info_icon(ui: &mut Ui<'_>, tip: impl std::fmt::Display) {
     let t = ui.theme();
     ui.icon(IconName::Info)

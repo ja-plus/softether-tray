@@ -71,6 +71,9 @@ pub struct Settings {
     /// 界面语言："zh" 或 "en"。未知值一律按 zh 处理。
     #[serde(default = "default_locale")]
     pub locale: String,
+    /// 界面外观："system"（跟随系统）、"light" 或 "dark"。未知值按跟随系统处理。
+    #[serde(default = "default_appearance")]
+    pub appearance: String,
 }
 
 fn default_account() -> Option<String> {
@@ -87,6 +90,10 @@ fn default_true() -> bool {
 /// 只有真正首次安装（配置文件不存在）才走 `detect_system_locale()`。
 fn default_locale() -> String {
     "zh".into()
+}
+
+fn default_appearance() -> String {
+    "system".into()
 }
 
 /// 首次安装时按系统语言选择：仅中国大陆（zh_CN）用中文，其余地区一律英文。
@@ -134,6 +141,7 @@ impl Default for Settings {
             start_client_on_launch: true,
             stop_client_on_exit: true,
             locale: detect_system_locale(),
+            appearance: default_appearance(),
         }
     }
 }
@@ -169,6 +177,7 @@ impl Settings {
         };
         let mut loaded: Self = serde_json::from_str(&text).unwrap_or_default();
         loaded.normalize_locale();
+        loaded.normalize_appearance();
         loaded.normalize_client_choice();
         loaded
     }
@@ -179,6 +188,7 @@ impl Settings {
     pub fn normalized(&self) -> Self {
         let mut out = self.clone();
         out.normalize_locale();
+        out.normalize_appearance();
         out.normalize_client_choice();
         out
     }
@@ -220,6 +230,13 @@ impl Settings {
     fn normalize_locale(&mut self) {
         if self.locale != "en" {
             self.locale = default_locale();
+        }
+    }
+
+    /// 把外观收敛到已知取值（system / light / dark），手改坏的按跟随系统处理。
+    fn normalize_appearance(&mut self) {
+        if !matches!(self.appearance.as_str(), "system" | "light" | "dark") {
+            self.appearance = default_appearance();
         }
     }
 
@@ -1154,6 +1171,8 @@ mod tests {
         assert_eq!(loaded.routes.mtu, 1400);
         // locale 首次安装时按系统语言探测，测试环境不假定具体取值，只要求往返一致
         assert_eq!(loaded.locale, settings.locale);
+        // 默认跟随系统深色/浅色
+        assert_eq!(loaded.appearance, "system");
         // 忽略旧版界面风格，保留其他设置；缺少语言字段时仍默认中文。
         let legacy: Settings =
             serde_json::from_str(r#"{"uiStyle":"mac","activeAccount":"Office"}"#).unwrap();
@@ -1161,6 +1180,20 @@ mod tests {
         assert!(serde_json::to_value(&legacy).unwrap().get("uiStyle").is_none());
         assert_eq!(legacy.routes.subnets.len(), 3);
         assert_eq!(legacy.locale, "zh");
+        assert_eq!(legacy.appearance, "system");
+        // 手改坏的外观值退回跟随系统，合法值原样保留
+        let bad = Settings {
+            appearance: "midnight".into(),
+            ..Settings::default()
+        };
+        assert_eq!(bad.normalized().appearance, "system");
+        for value in ["system", "light", "dark"] {
+            let ok = Settings {
+                appearance: value.into(),
+                ..Settings::default()
+            };
+            assert_eq!(ok.normalized().appearance, value);
+        }
     }
 
     #[test]

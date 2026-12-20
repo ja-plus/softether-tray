@@ -1,12 +1,49 @@
 use cpui::{IconName, Style, Ui};
 
-use crate::desktop::app::TrayApp;
+use crate::desktop::app::{appearance_from_setting, TrayApp};
 use crate::desktop::strings::{fmt, t};
 use crate::desktop::widgets;
+
+fn choice_card(ui: &mut Ui<'_>, selected: bool, label: &str) -> bool {
+    widgets::selectable_card(ui, selected, |ui| {
+        ui.row().gap(8).items_center().children(|ui| {
+            let theme = ui.theme();
+            ui.container(
+                Style::row()
+                    .size(14, 14)
+                    .rounded(7)
+                    .border(
+                        1.5,
+                        if selected {
+                            theme.accent
+                        } else {
+                            theme.border_strong
+                        },
+                    )
+                    .items_center()
+                    .justify_center()
+                    .bg(if selected {
+                        theme.accent
+                    } else {
+                        theme.surface
+                    }),
+            )
+            .children(|ui| {
+                if selected {
+                    ui.icon(IconName::Check)
+                        .size(10)
+                        .text_color(theme.accent_foreground);
+                }
+            });
+            ui.text(label);
+        });
+    })
+}
 
 impl TrayApp {
     pub(super) fn page_settings(&mut self, ui: &mut Ui<'_>) {
         let mut picked_locale: Option<String> = None;
+        let mut picked_appearance: Option<String> = None;
         let mut picked_account = self.settings.active_account.clone();
         let mut account_changed = false;
         let mut flags_changed = false;
@@ -34,40 +71,25 @@ impl TrayApp {
                     ("zh", t("settings.languageZh")),
                     ("en", t("settings.languageEn")),
                 ] {
-                    let selected = current_locale == value;
-                    let clicked = widgets::selectable_card(ui, selected, |ui| {
-                        ui.row().gap(8).items_center().children(|ui| {
-                            ui.container(
-                                Style::row()
-                                    .size(14, 14)
-                                    .rounded(7)
-                                    .border(
-                                        1.5,
-                                        if selected {
-                                            ui.theme().accent
-                                        } else {
-                                            ui.theme().border_strong
-                                        },
-                                    )
-                                    .items_center()
-                                    .justify_center()
-                                    .bg(if selected {
-                                        ui.theme().accent
-                                    } else {
-                                        ui.theme().surface
-                                    }),
-                            )
-                            .children(|ui| {
-                                if selected {
-                                    let ink = ui.theme().accent_foreground;
-                                    ui.icon(IconName::Check).size(10).text_color(ink);
-                                }
-                            });
-                            ui.text(label);
-                        });
-                    });
-                    if clicked {
+                    if choice_card(ui, current_locale == value, label) {
                         picked_locale = Some(value.to_owned());
+                    }
+                }
+            });
+        });
+
+        // Appearance.
+        let current_appearance = self.settings.appearance.clone();
+        widgets::card(ui).children(|ui| {
+            ui.text(t("settings.appearance")).font_medium();
+            ui.flow().gap(8).children(|ui| {
+                for (value, label) in [
+                    ("system", t("settings.appearanceSystem")),
+                    ("light", t("settings.appearanceLight")),
+                    ("dark", t("settings.appearanceDark")),
+                ] {
+                    if choice_card(ui, current_appearance == value, label) {
+                        picked_appearance = Some(value.to_owned());
                     }
                 }
             });
@@ -185,6 +207,14 @@ impl TrayApp {
                 softether_tray_lib::i18n::set_locale(&locale);
                 self.edit_settings(|settings| {
                     settings.locale = locale.clone();
+                });
+            }
+        }
+        if let Some(appearance) = picked_appearance {
+            if appearance != self.settings.appearance {
+                ui.set_appearance(appearance_from_setting(&appearance));
+                self.edit_settings(|settings| {
+                    settings.appearance = appearance.clone();
                 });
             }
         }

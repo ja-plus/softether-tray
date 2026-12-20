@@ -13,10 +13,6 @@ pub fn window_icon() -> Bitmap {
     Bitmap::from_png(WINDOW_ICON_PNG).unwrap_or_else(|_| icon_bitmap())
 }
 
-pub fn titlebar_icon() -> Bitmap {
-    Bitmap::from_png(ICON_PNG).unwrap_or_else(|_| fallback_icon())
-}
-
 fn fallback_icon() -> Bitmap {
     let mut rgba = Vec::with_capacity(32 * 32 * 4);
     for y in 0..32 {

@@ -252,6 +252,10 @@ static ZH: &[(&str, &str)] = &[
     ("profiles.title", "连接配置"),
     ("settings.activeAccount", "默认连接配置"),
     ("settings.add", "添加"),
+    ("settings.appearance", "外观主题"),
+    ("settings.appearanceDark", "深色"),
+    ("settings.appearanceLight", "浅色"),
+    ("settings.appearanceSystem", "跟随系统"),
     ("settings.autoConnect", "启动应用后自动连接"),
     ("settings.autoSaveHint", "改动即时生效并自动保存；已连接的隧道需要重新连接才会应用新路由。"),
     ("settings.autostart", "开机自启动（登录桌面后自动运行）"),
@@ -302,10 +306,6 @@ static ZH: &[(&str, &str)] = &[
     ("status.connecting", "连接中"),
     ("status.disconnected", "未连接"),
     ("status.serviceDown", "服务未启动"),
-    ("titlebar.close", "关闭"),
-    ("titlebar.maximize", "最大化"),
-    ("titlebar.minimize", "最小化"),
-    ("titlebar.restore", "还原"),
 ];
 
 static EN: &[(&str, &str)] = &[
@@ -558,6 +558,10 @@ static EN: &[(&str, &str)] = &[
     ("profiles.title", "Connection profiles"),
     ("settings.activeAccount", "Default connection profile"),
     ("settings.add", "Add"),
+    ("settings.appearance", "Appearance theme"),
+    ("settings.appearanceDark", "Dark"),
+    ("settings.appearanceLight", "Light"),
+    ("settings.appearanceSystem", "Follow system"),
     ("settings.autoConnect", "Connect automatically after launch"),
     ("settings.autoSaveHint", "Changes apply and save instantly; an active tunnel must reconnect to apply new routes."),
     ("settings.autostart", "Launch at login (after signing in to the desktop)"),
@@ -608,10 +612,6 @@ static EN: &[(&str, &str)] = &[
     ("status.connecting", "Connecting"),
     ("status.disconnected", "Disconnected"),
     ("status.serviceDown", "Service stopped"),
-    ("titlebar.close", "Close"),
-    ("titlebar.maximize", "Maximize"),
-    ("titlebar.minimize", "Minimize"),
-    ("titlebar.restore", "Restore"),
 ];
 
 /// Look up a message in the current interface language.
