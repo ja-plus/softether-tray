@@ -122,6 +122,7 @@ impl TrayApp {
             }
             return;
         };
+        let service_starting = self.is_service_starting();
         if !overview.vpncmd_ready {
             ui.alert(format!(
                 "{}{}{}",
@@ -132,20 +133,29 @@ impl TrayApp {
             .warning();
         }
         if !overview.service_running {
-            widgets::muted_panel(ui).children(|ui| {
-                ui.row().w_fill().items_center().gap(12).children(|ui| {
-                    ui.text(t("overview.serviceDown")).w_fill();
-                    if ui
-                        .button(t("overview.startService"))
-                        .primary()
-                        .icon(IconName::Power)
-                        .disabled(self.busy.is_some())
-                        .clicked()
-                    {
-                        start_service = true;
-                    }
+            if service_starting {
+                widgets::muted_panel(ui).children(|ui| {
+                    ui.flow().w_fill().items_center().gap(8).children(|ui| {
+                        ui.spinner().size(14);
+                        ui.text(t("overview.startingService"));
+                    });
                 });
-            });
+            } else {
+                widgets::muted_panel(ui).children(|ui| {
+                    ui.row().w_fill().items_center().gap(12).children(|ui| {
+                        ui.text(t("overview.serviceDown")).w_fill();
+                        if ui
+                            .button(t("overview.startService"))
+                            .primary()
+                            .icon(IconName::Power)
+                            .disabled(self.busy.is_some())
+                            .clicked()
+                        {
+                            start_service = true;
+                        }
+                    });
+                });
+            }
         }
 
         let snapshot = overview.snapshot.as_deref();
@@ -306,6 +316,8 @@ impl TrayApp {
                         ui.row().gap(10).items_center().children(|ui| {
                             if connecting_name.is_some() {
                                 ui.badge(t("status.connecting")).warning();
+                            } else if service_starting {
+                                ui.badge(t("status.starting")).warning();
                             } else if service_running {
                                 ui.badge(t("status.disconnected"));
                             } else {
@@ -327,6 +339,11 @@ impl TrayApp {
                             if !blocked_reason.is_empty() {
                                 ui.text(blocked_reason).text_sm().muted();
                             }
+                        } else if service_starting {
+                            ui.column().gap(6).items_start().children(|ui| {
+                                ui.text(t("overview.startingService")).muted();
+                                ui.text(t("overview.startingServiceHint")).text_sm().muted();
+                            });
                         } else {
                             ui.column().gap(6).items_start().children(|ui| {
                                 if no_nic {

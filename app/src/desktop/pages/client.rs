@@ -24,6 +24,7 @@ impl TrayApp {
             .as_ref()
             .map(|o| o.service_running)
             .unwrap_or(false);
+        let service_starting = self.is_service_starting();
         let service_busy = self.busy.as_deref() == Some("service");
         let source_pick = match source {
             softether_tray_lib::client_dir::ClientSource::Bundled => SourcePick::Bundled,
@@ -46,11 +47,15 @@ impl TrayApp {
                     service_action = Some(false);
                 }
             } else if ui
-                .button(t("overview.startService"))
+                .button(if service_starting {
+                    t("overview.startingService")
+                } else {
+                    t("overview.startService")
+                })
                 .primary()
                 .icon(IconName::Power)
-                .loading(service_busy)
-                .disabled(self.busy.is_some())
+                .loading(service_busy || service_starting)
+                .disabled(self.busy.is_some() || service_starting)
                 .tooltip(t("overview.startTooltip"))
                 .clicked()
             {

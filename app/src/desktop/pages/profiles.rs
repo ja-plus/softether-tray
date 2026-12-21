@@ -50,6 +50,7 @@ impl TrayApp {
             .as_ref()
             .map(|o| o.service_running)
             .unwrap_or(false);
+        let service_starting = self.is_service_starting();
         let vpncmd_ready = overview
             .as_ref()
             .map(|o| o.vpncmd_ready)
@@ -166,21 +167,30 @@ impl TrayApp {
             .warning();
         }
         if overview.as_ref().is_some_and(|o| !o.service_running) {
-            widgets::muted_panel(ui).children(|ui| {
-                ui.row().w_fill().items_center().gap(12).children(|ui| {
-                    ui.text(t("profiles.serviceDown")).w_fill();
-                    if ui
-                        .button(t("overview.startService"))
-                        .primary()
-                        .small()
-                        .icon(IconName::Power)
-                        .disabled(self.busy.is_some())
-                        .clicked()
-                    {
-                        start_service = true;
-                    }
+            if service_starting {
+                widgets::muted_panel(ui).children(|ui| {
+                    ui.flow().w_fill().items_center().gap(8).children(|ui| {
+                        ui.spinner().size(14);
+                        ui.text(t("overview.startingService"));
+                    });
                 });
-            });
+            } else {
+                widgets::muted_panel(ui).children(|ui| {
+                    ui.row().w_fill().items_center().gap(12).children(|ui| {
+                        ui.text(t("profiles.serviceDown")).w_fill();
+                        if ui
+                            .button(t("overview.startService"))
+                            .primary()
+                            .small()
+                            .icon(IconName::Power)
+                            .disabled(self.busy.is_some())
+                            .clicked()
+                        {
+                            start_service = true;
+                        }
+                    });
+                });
+            }
         }
 
         if self.groups_loading && !self.groups_loaded {

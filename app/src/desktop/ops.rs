@@ -65,7 +65,7 @@ pub enum Msg {
         result: Result<(Overview, Settings), String>,
     },
     ShutdownDone,
-    AutoStartServiceDone(Result<(), String>),
+    AutoStartServiceDone(Result<Overview, String>),
 }
 
 pub type Sender = std::sync::mpsc::Sender<Msg>;

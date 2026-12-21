@@ -161,6 +161,12 @@ pub struct TrayApp {
     pub overview: Option<Overview>,
     pub overview_error: Option<String>,
     pub refreshing: bool,
+    /// True while the launch-time `start_client_on_launch` job is still running.
+    pub service_starting: bool,
+    /// Two-phase flag forcing a full repaint after an existing window is shown
+    /// again: X11 drops the window pixels on unmap, while CPUI assumes its last
+    /// presented frame is retained and skips repainting when nothing changed.
+    show_repaint: u8,
     pub manual_refresh_announce: bool,
     pub busy: Option<String>,
     pub busy_text: Option<String>,
@@ -240,6 +246,8 @@ impl TrayApp {
             overview: None,
             overview_error: None,
             refreshing: false,
+            service_starting: false,
+            show_repaint: 0,
             manual_refresh_announce: false,
             busy: None,
             busy_text: None,
@@ -299,6 +307,17 @@ impl TrayApp {
 
     pub fn is_en(&self) -> bool {
         self.settings.locale.eq_ignore_ascii_case("en")
+    }
+
+    /// The launch-time service start is still in flight and the service has not
+    /// been observed running yet. Pages use this to show a starting state instead
+    /// of flashing "service not running" / "no profiles" on the first screen.
+    pub fn is_service_starting(&self) -> bool {
+        self.service_starting
+            && !self
+                .overview
+                .as_ref()
+                .is_some_and(|overview| overview.service_running)
     }
 
     pub fn toast(&mut self, text: impl Into<String>, tone: ToastTone) {
@@ -445,6 +464,15 @@ fn show_main(app: &mut AppControl<'_>, settings: &Settings, token: Option<&str>)
     }
 }
 
+impl TrayApp {
+    /// Show/focus the main window and schedule the post-map full repaint needed
+    /// on X11 after a hidden window is mapped again.
+    fn reveal_main(&mut self, app: &mut AppControl<'_>, token: Option<&str>) {
+        show_main(app, &self.settings, token);
+        self.show_repaint = 2;
+    }
+}
+
 pub fn appearance_from_setting(value: &str) -> Appearance {
     match value {
         "light" => Appearance::Light,
@@ -455,6 +483,17 @@ pub fn appearance_from_setting(value: &str) -> Appearance {
 
 fn page_background(theme: &Theme) -> Color {
     theme.background.mix(theme.muted, 0.6).mix(theme.accent, 0.025)
+}
+
+/// A theme identical to the visible one apart from an unrendered pressed-state
+/// color. CPUI compares the full theme and repaints every pixel when it changes;
+/// alternating between this and the real theme over two frames forces a full
+/// repaint after the window was mapped again.
+fn repaint_nudge_theme(theme: Theme) -> Theme {
+    Theme {
+        danger_active: theme.danger_active.alpha(0.99),
+        ..theme
+    }
 }
 
 fn window_themes() -> (Theme, Theme) {
@@ -489,9 +528,10 @@ pub fn window_options(settings: &Settings) -> Options {
         .app_id("soft-ether-tray")
         .appearance(appearance_from_setting(&settings.appearance))
         .themes(light_theme, dark_theme)
-        // Avoid a white X11 window surface before the first frame is painted;
-        // the UI itself fills every pixel with an opaque background.
-        .transparent(cfg!(target_os = "linux"))
+        // Keep the X11 window opaque: a transparent (ARGB) window loses its
+        // contents when hidden to the tray and mapped again, leaving the
+        // re-opened window blank. The theme background above already matches
+        // the page background, so the pre-frame surface does not flash white.
         .icon(theme::window_icon())
         .locale(locale)
 }
@@ -506,7 +546,7 @@ fn window_size_for_screen(screen_width: f32, screen_height: f32) -> (f32, f32, f
         .min(896.0)
         .min((screen_width - 48.0).max(480.0));
     let height = (screen_height * 0.656)
-        .min(704.0)
+        .min(600.0)
         .min((screen_height - 96.0).max(400.0));
     let min_width = (width * 0.8).max(480.0).min(width);
     let min_height = (height * 0.8).max(400.0).min(height);
@@ -646,15 +686,15 @@ mod window_size_tests {
         assert!(wide_width > small_width);
         assert!(wide_height > small_height);
         assert!(wide_width <= 896.0);
-        assert!(wide_height <= 704.0);
+        assert!(wide_height <= 600.0);
     }
 
     #[test]
-    fn initial_window_matches_former_minimum_size() {
+    fn initial_window_keeps_compact_default_height() {
         let (width, height, _, _) = window_size_for_screen(1440.0, 960.0);
 
         assert!((width - 896.0).abs() < 0.5);
-        assert!((height - 630.0).abs() < 0.5);
+        assert!((height - 600.0).abs() < 0.5);
     }
 
     #[test]
@@ -744,12 +784,12 @@ impl TrayApp {
 
         // Startup behavior.
         if self.settings.start_client_on_launch {
+            self.service_starting = true;
             let settings = self.settings.clone();
             let tx = self.tx.clone();
             ops::spawn_job(waker.clone(), tx, move || {
                 let result = ops::begin_operation()
-                    .and_then(|_| ops::start_service(&settings))
-                    .map(|_| ());
+                    .and_then(|_| ops::start_service(&settings));
                 Msg::AutoStartServiceDone(result)
             });
         }
@@ -802,6 +842,11 @@ impl TrayApp {
                     "no-account",
                     tr("（还没有连接配置）", "(No connection profiles)"),
                 ));
+            } else if self.is_service_starting() {
+                menu = menu.item(TrayItem::new(
+                    "starting-service",
+                    tr("（正在启动服务…）", "(Starting service…)"),
+                ));
             } else {
                 menu = menu.item(TrayItem::new(
                     "start-service",
@@ -845,6 +890,9 @@ impl TrayApp {
         match connected_name {
             Some(name) => format!("SoftEther VPN · {name} {}", tr("已连接", "connected")),
             None if service_running => tr("SoftEther VPN · 未连接", "SoftEther VPN · Disconnected").to_owned(),
+            None if self.is_service_starting() => {
+                tr("SoftEther VPN · 正在启动服务", "SoftEther VPN · Starting service").to_owned()
+            }
             None => tr("SoftEther VPN · 服务未启动", "SoftEther VPN · Service stopped").to_owned(),
         }
     }
@@ -1308,9 +1356,25 @@ impl TrayApp {
             }
             Msg::Sources(result) => {
                 if let Ok(sources) = result {
-                    self.other_source = sources
-                        .into_iter()
-                        .find(|item| !item.current && item.accounts > 0);
+                    // Only advertise another client when the current client's
+                    // config really has no profiles. While the service is down
+                    // the live account list is empty even if profiles exist on
+                    // disk, so checking only that list produced a false
+                    // "switch to this client" prompt on startup.
+                    let current_has_accounts = sources
+                        .iter()
+                        .any(|item| item.current && item.accounts > 0);
+                    let accounts_loaded = self
+                        .overview
+                        .as_ref()
+                        .is_some_and(|overview| !overview.accounts.is_empty());
+                    self.other_source = if current_has_accounts || accounts_loaded {
+                        None
+                    } else {
+                        sources
+                            .into_iter()
+                            .find(|item| !item.current && item.accounts > 0)
+                    };
                 }
             }
             Msg::RoutesDone(result) => {
@@ -1424,13 +1488,22 @@ impl TrayApp {
                 app.quit();
             }
             Msg::AutoStartServiceDone(result) => {
-                if let Err(error) = result {
-                    self.notify(
-                        softether_tray_lib::i18n::tr("客户端未启动", "Client did not start"),
-                        &error,
-                    );
-                    if !self.startup_error_silent() {
-                        self.toast_error(error);
+                self.service_starting = false;
+                match result {
+                    Ok(overview) => {
+                        // The service is up now: apply the fresh snapshot right
+                        // away instead of waiting for the 2-second poller.
+                        self.set_overview(overview);
+                    }
+                    Err(error) => {
+                        self.notify(
+                            softether_tray_lib::i18n::tr("客户端未启动", "Client did not start"),
+                            &error,
+                        );
+                        if !self.startup_error_silent() {
+                            self.toast_error(error);
+                        }
+                        self.spawn_refresh(true);
                     }
                 }
             }
@@ -1909,6 +1982,20 @@ impl App for TrayApp {
         };
         ui.set_locale(locale);
         ui.set_appearance(appearance_from_setting(&self.settings.appearance));
+        match self.show_repaint {
+            2 => {
+                self.show_repaint = 1;
+                let (light, dark) = window_themes();
+                ui.set_themes(repaint_nudge_theme(light), repaint_nudge_theme(dark));
+                ui.request_repaint();
+            }
+            1 => {
+                self.show_repaint = 0;
+                let (light, dark) = window_themes();
+                ui.set_themes(light, dark);
+            }
+            _ => {}
+        }
         let theme = ui.theme();
         let background = theme.background;
         ui.container(Style::column().fill().bg(background))
@@ -2000,7 +2087,7 @@ impl App for TrayApp {
             if let Some(instance) = &self.instance {
                 instance.wake_with(app.waker());
             }
-            show_main(app, &self.settings, token.as_deref());
+            self.reveal_main(app, token.as_deref());
         }
 
         let tray_events: Vec<TrayEvent> = self
@@ -2010,16 +2097,16 @@ impl App for TrayApp {
             .unwrap_or_default();
         for event in tray_events {
             match event {
-                TrayEvent::Clicked => show_main(app, &self.settings, None),
+                TrayEvent::Clicked => self.reveal_main(app, None),
                 TrayEvent::Menu(id) => match id.as_str() {
-                    "open" => show_main(app, &self.settings, None),
+                    "open" => self.reveal_main(app, None),
                     "quit" => self.request_quit(),
                     "diag" => {
                         if self.page != Page::Diag {
                             self.page = Page::Diag;
                             self.on_page_enter(Page::Diag);
                         }
-                        show_main(app, &self.settings, None);
+                        self.reveal_main(app, None);
                     }
                     "start-service" => self.spawn_service(true),
                     other => {
@@ -2045,7 +2132,7 @@ impl App for TrayApp {
 
         if let Some(notifications) = &self.notifications {
             for _ in notifications.clicked() {
-                show_main(app, &self.settings, None);
+                self.reveal_main(app, None);
             }
         }
 

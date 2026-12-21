@@ -18,6 +18,7 @@ impl TrayApp {
             .as_ref()
             .map(|o| o.service_running && o.vpncmd_ready)
             .unwrap_or(false);
+        let service_starting = self.is_service_starting();
         let nics = self
             .overview
             .as_ref()
@@ -34,6 +35,8 @@ impl TrayApp {
                 .disabled(disabled)
                 .tooltip(if service_ready {
                     t("nic.nameHint")
+                } else if service_starting {
+                    t("overview.startingService")
                 } else {
                     t("nic.needService")
                 })
@@ -45,7 +48,14 @@ impl TrayApp {
 
         widgets::card(ui).children(|ui| {
             if !service_ready {
-                widgets::centered_empty(ui, IconName::Server, t("nic.needService"), t("nic.intro"));
+                if service_starting {
+                    ui.row().w_fill().items_center().gap(8).children(|ui| {
+                        ui.spinner().size(14);
+                        ui.text(t("overview.startingService"));
+                    });
+                } else {
+                    widgets::centered_empty(ui, IconName::Server, t("nic.needService"), t("nic.intro"));
+                }
             } else if nics.is_empty() {
                 widgets::centered_empty(ui, IconName::Server, t("nic.empty"), t("nic.intro"));
             } else {

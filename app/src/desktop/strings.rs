@@ -211,6 +211,8 @@ static ZH: &[(&str, &str)] = &[
     ("overview.startTakesLong", "正在启动客户端…"),
     ("overview.startTimeout", "等待客户端启动超时。请确认客户端目录可写（见「SoftEther 客户端」页），或手动启动一次 SoftEther VPN Client。"),
     ("overview.startTooltip", "启动 SoftEther 客户端服务"),
+    ("overview.startingService", "正在启动客户端服务…"),
+    ("overview.startingServiceHint", "客户端就绪后会自动读取连接配置。"),
     ("overview.stopService", "停止服务"),
     ("overview.stopTakesLong", "正在停止客户端…"),
     ("overview.stopTimeout", "等待客户端停止超时，进程可能仍在运行。请稍后重试，或用 sudo pkill -f \"vpnclient execsvc\" 手动结束。"),
@@ -305,6 +307,7 @@ static ZH: &[(&str, &str)] = &[
     ("status.connecting", "连接中"),
     ("status.disconnected", "未连接"),
     ("status.serviceDown", "服务未启动"),
+    ("status.starting", "正在启动"),
 ];
 
 static EN: &[(&str, &str)] = &[
@@ -516,6 +519,8 @@ static EN: &[(&str, &str)] = &[
     ("overview.startTakesLong", "Starting the client…"),
     ("overview.startTimeout", "Timed out waiting for the client to start; it may still be down. Retry, or start it manually."),
     ("overview.startTooltip", "Start the SoftEther client service"),
+    ("overview.startingService", "Starting the VPN client service…"),
+    ("overview.startingServiceHint", "Connection profiles will load as soon as the client is ready."),
     ("overview.stopService", "Stop service"),
     ("overview.stopTakesLong", "Stopping the client…"),
     ("overview.stopTimeout", "Timed out waiting for the client to stop; the process may still be running. Retry, or run sudo pkill -f \"vpnclient execsvc\"."),
@@ -610,6 +615,7 @@ static EN: &[(&str, &str)] = &[
     ("status.connecting", "Connecting"),
     ("status.disconnected", "Disconnected"),
     ("status.serviceDown", "Service stopped"),
+    ("status.starting", "Starting"),
 ];
 
 /// Look up a message in the current interface language.
