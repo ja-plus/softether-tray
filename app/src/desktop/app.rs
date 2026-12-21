@@ -6,12 +6,12 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use cpui::{App, AppControl, Appearance, Locale, Options, Style, Ui, Waker, Window};
+use cpui::{App, AppControl, Appearance, Color, Locale, Options, Style, Theme, Ui, Waker, Window};
 use cpui_desktop::{SingleInstance, Tray, TrayEvent, TrayItem, TrayMenu};
 use cpui_notify::{Notification, Notifications};
 use softether_tray_lib::accounts::AccountInput;
 use softether_tray_lib::client_dir::ClientCandidate;
-use softether_tray_lib::settings::{self, Settings};
+use softether_tray_lib::settings::Settings;
 use softether_tray_lib::softether::DiagResult;
 use softether_tray_lib::vpn::Overview;
 
@@ -214,7 +214,6 @@ pub struct TrayApp {
     pub quit_requested: bool,
     pub shutdown_started: bool,
     started: bool,
-    pub config_dir: String,
     pub version: String,
 }
 
@@ -222,7 +221,6 @@ impl TrayApp {
     pub fn new(settings: Settings, instance: Option<SingleInstance>, _hidden_launch: bool) -> TrayApp {
         let (tx, rx) = mpsc::channel();
         let shared_settings = Arc::new(Mutex::new(settings.clone()));
-        let config_dir = settings::config_dir().display().to_string();
         TrayApp {
             instance,
             tx,
@@ -295,7 +293,6 @@ impl TrayApp {
             quit_requested: false,
             shutdown_started: false,
             started: false,
-            config_dir,
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }
     }
@@ -456,6 +453,25 @@ pub fn appearance_from_setting(value: &str) -> Appearance {
     }
 }
 
+fn page_background(theme: &Theme) -> Color {
+    theme.background.mix(theme.muted, 0.6).mix(theme.accent, 0.025)
+}
+
+fn window_themes() -> (Theme, Theme) {
+    let light = Theme::light();
+    let dark = Theme::dark();
+    (
+        Theme {
+            background: page_background(&light),
+            ..light
+        },
+        Theme {
+            background: page_background(&dark),
+            ..dark
+        },
+    )
+}
+
 pub fn window_options(settings: &Settings) -> Options {
     let (width, height, min_width, min_height) = initial_window_size();
     let locale = if settings.locale.eq_ignore_ascii_case("en") {
@@ -463,6 +479,7 @@ pub fn window_options(settings: &Settings) -> Options {
     } else {
         Locale::zh_cn()
     };
+    let (light_theme, dark_theme) = window_themes();
     Options::new("SoftEther Tray")
         .size(width, height)
         .min_size(min_width, min_height)
@@ -471,6 +488,10 @@ pub fn window_options(settings: &Settings) -> Options {
         // window with the installed desktop icon instead of a generic app.
         .app_id("soft-ether-tray")
         .appearance(appearance_from_setting(&settings.appearance))
+        .themes(light_theme, dark_theme)
+        // Avoid a white X11 window surface before the first frame is painted;
+        // the UI itself fills every pixel with an opaque background.
+        .transparent(cfg!(target_os = "linux"))
         .icon(theme::window_icon())
         .locale(locale)
 }
@@ -1835,6 +1856,10 @@ impl TrayApp {
 
     pub fn request_quit(&mut self) {
         self.quit_requested = true;
+        // Remove the tray icon right away; waiting for the background client
+        // shutdown makes the icon linger for seconds after the user quits.
+        self.tray = None;
+        self.tray_signature = None;
     }
 
     fn begin_shutdown(&mut self) {
@@ -1862,13 +1887,13 @@ impl TrayApp {
                 )],
             ),
             AutoState::Error => self.auto_error.clone().unwrap_or_default(),
-            AutoState::Idle => t("settings.autoSaveHint").to_owned(),
+            AutoState::Idle => String::new(),
         }
     }
 
-    pub fn auto_text_for(&self, idle_key: &'static str) -> String {
+    pub fn auto_text_for(&self, idle_key: Option<&'static str>) -> String {
         match self.auto_state {
-            AutoState::Idle => t(idle_key).to_owned(),
+            AutoState::Idle => idle_key.map(t).unwrap_or_default().to_owned(),
             _ => self.auto_text(),
         }
     }
@@ -1885,7 +1910,7 @@ impl App for TrayApp {
         ui.set_locale(locale);
         ui.set_appearance(appearance_from_setting(&self.settings.appearance));
         let theme = ui.theme();
-        let background = theme.background.mix(theme.muted, 0.6).mix(theme.accent, 0.025);
+        let background = theme.background;
         ui.container(Style::column().fill().bg(background))
             .children(|ui| {
                 ui.row().w_fill().h_fill().children(|ui| {

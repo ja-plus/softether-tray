@@ -226,7 +226,7 @@ impl TrayApp {
             }
         });
 
-        self.auto_status_bar(ui, "settings.autoSaveHint");
+        self.auto_status_bar(ui, None);
 
         if reset {
             self.edit_settings(|settings| {

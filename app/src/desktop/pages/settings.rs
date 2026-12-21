@@ -1,43 +1,44 @@
-use cpui::{IconName, Style, Ui};
+use cpui::{Style, Ui};
 
 use crate::desktop::app::{appearance_from_setting, TrayApp};
-use crate::desktop::strings::{fmt, t};
+use crate::desktop::strings::t;
 use crate::desktop::widgets;
 
-fn choice_card(ui: &mut Ui<'_>, selected: bool, label: &str) -> bool {
-    widgets::selectable_card(ui, selected, |ui| {
-        ui.row().gap(8).items_center().children(|ui| {
-            let theme = ui.theme();
-            ui.container(
-                Style::row()
-                    .size(14, 14)
-                    .rounded(7)
-                    .border(
-                        1.5,
-                        if selected {
-                            theme.accent
-                        } else {
-                            theme.border_strong
-                        },
-                    )
-                    .items_center()
-                    .justify_center()
-                    .bg(if selected {
-                        theme.accent
-                    } else {
-                        theme.surface
-                    }),
-            )
-            .children(|ui| {
-                if selected {
-                    ui.icon(IconName::Check)
-                        .size(10)
-                        .text_color(theme.accent_foreground);
+/// One settings choice rendered as a toggle group; clicking the active item is
+/// ignored so there is always a selected value.
+fn setting_toggle_row(
+    ui: &mut Ui<'_>,
+    label: &str,
+    options: &[(&str, &str)],
+    current: &str,
+) -> Option<String> {
+    let layout = if ui.available_width() >= 500.0 {
+        Style::row().items_center().justify_between()
+    } else {
+        Style::column()
+    };
+    let mut picked = None;
+    ui.container(layout.w_fill().gap(8)).children(|ui| {
+        ui.text(label).font_medium();
+        let mut value = Some(current.to_owned());
+        let changed = ui
+            .toggle_group(&mut value)
+            .outline()
+            .aria_label(label)
+            .children(|group| {
+                for &(id, text) in options {
+                    group.item(id.to_owned(), text);
                 }
             });
-            ui.text(label);
-        });
-    })
+        if changed {
+            if value.is_some() {
+                picked = value;
+            } else {
+                ui.request_repaint();
+            }
+        }
+    });
+    picked
 }
 
 impl TrayApp {
@@ -57,7 +58,6 @@ impl TrayApp {
         let mut change_stop_client = false;
 
         widgets::page_header(ui, t("settings.title"), |_ui| {});
-        widgets::subtitle(ui, fmt("settings.subtitle", &[("dir", &self.config_dir)]));
 
         // Keep both sets of choices aligned when their labels fit beside them.
         widgets::card(ui).children(|ui| {
@@ -70,36 +70,18 @@ impl TrayApp {
                 ("light", t("settings.appearanceLight")),
                 ("dark", t("settings.appearanceDark")),
             ];
-            let layout = if ui.available_width() >= 500.0 {
-                Style::row().items_center().justify_between()
-            } else {
-                Style::column()
-            };
-            for (label, options, current, picked) in [
-                (
-                    t("settings.language"),
-                    &language[..],
-                    &self.settings.locale,
-                    &mut picked_locale,
-                ),
-                (
-                    t("settings.appearance"),
-                    &appearance[..],
-                    &self.settings.appearance,
-                    &mut picked_appearance,
-                ),
-            ] {
-                ui.container(layout.w_fill().gap(8)).children(|ui| {
-                    ui.text(label).font_medium();
-                    ui.flow().gap(8).children(|ui| {
-                        for &(value, label) in options {
-                            if choice_card(ui, current == value, label) {
-                                *picked = Some(value.to_owned());
-                            }
-                        }
-                    });
-                });
-            }
+            picked_locale = setting_toggle_row(
+                ui,
+                t("settings.language"),
+                &language,
+                &self.settings.locale,
+            );
+            picked_appearance = setting_toggle_row(
+                ui,
+                t("settings.appearance"),
+                &appearance,
+                &self.settings.appearance,
+            );
         });
 
         // Defaults and startup.
@@ -121,12 +103,17 @@ impl TrayApp {
             .filter(|name| accounts.iter().any(|a| &a.name == name));
         widgets::card(ui).children(|ui| {
             ui.text(t("settings.defaults")).font_medium();
-            ui.field(t("settings.activeAccount")).children(|ui| {
-                if ui
-                    .select(&mut truncated_account, &account_options)
-                    .w_fill()
-                    .changed()
-                {
+            let wide = ui.available_width() >= 500.0;
+            let layout = if wide {
+                Style::row().items_center().justify_between()
+            } else {
+                Style::column()
+            };
+            ui.container(layout.w_fill().gap(8)).children(|ui| {
+                ui.text(t("settings.activeAccount")).font_medium();
+                let select = ui.select(&mut truncated_account, &account_options);
+                let select = if wide { select.w(280) } else { select.w_fill() };
+                if select.changed() {
                     picked_account = truncated_account.clone();
                     account_changed = true;
                 }
@@ -200,7 +187,7 @@ impl TrayApp {
             ui.text(t("client.diagHint")).text_sm().muted();
         });
 
-        self.auto_status_bar(ui, "settings.autoSaveHint");
+        self.auto_status_bar(ui, None);
 
         if let Some(locale) = picked_locale {
             if locale != self.settings.locale {

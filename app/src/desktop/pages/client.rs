@@ -370,7 +370,7 @@ impl TrayApp {
             });
         });
 
-        self.auto_status_bar(ui, "client.autoSaveHint");
+        self.auto_status_bar(ui, Some("client.autoSaveHint"));
 
         if let Some(start) = service_action {
             self.spawn_service(start);

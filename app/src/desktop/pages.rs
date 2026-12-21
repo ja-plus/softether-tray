@@ -140,7 +140,10 @@ impl TrayApp {
     }
 
     /// The auto-save status line shared by settings-like pages.
-    pub(super) fn auto_status_bar(&mut self, ui: &mut Ui<'_>, idle_key: &'static str) {
+    pub(super) fn auto_status_bar(&mut self, ui: &mut Ui<'_>, idle_key: Option<&'static str>) {
+        if idle_key.is_none() && self.auto_state == AutoState::Idle {
+            return;
+        }
         let theme_now = ui.theme();
         let text = self.auto_text_for(idle_key);
         let state = self.auto_state;
