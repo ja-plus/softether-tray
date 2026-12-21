@@ -167,6 +167,9 @@ pub struct TrayApp {
     /// again: X11 drops the window pixels on unmap, while CPUI assumes its last
     /// presented frame is retained and skips repainting when nothing changed.
     show_repaint: u8,
+    /// `ui.elapsed()` of the last frame `ui()` ran in, to detect frame boundaries
+    /// across CPUI's multiple passes within one frame.
+    repaint_frame: Option<Duration>,
     pub manual_refresh_announce: bool,
     pub busy: Option<String>,
     pub busy_text: Option<String>,
@@ -248,6 +251,7 @@ impl TrayApp {
             refreshing: false,
             service_starting: false,
             show_repaint: 0,
+            repaint_frame: None,
             manual_refresh_announce: false,
             busy: None,
             busy_text: None,
@@ -469,7 +473,7 @@ impl TrayApp {
     /// on X11 after a hidden window is mapped again.
     fn reveal_main(&mut self, app: &mut AppControl<'_>, token: Option<&str>) {
         show_main(app, &self.settings, token);
-        self.show_repaint = 2;
+        self.show_repaint = 3;
     }
 }
 
@@ -485,13 +489,14 @@ fn page_background(theme: &Theme) -> Color {
     theme.background.mix(theme.muted, 0.6).mix(theme.accent, 0.025)
 }
 
-/// A theme identical to the visible one apart from an unrendered pressed-state
-/// color. CPUI compares the full theme and repaints every pixel when it changes;
+/// A theme identical to the visible one apart from the motion duration.
+/// CPUI compares the full theme and repaints every pixel when it changes;
 /// alternating between this and the real theme over two frames forces a full
-/// repaint after the window was mapped again.
+/// repaint after the window was mapped again. A non-color field is used so
+/// CPUI does not start its hundreds-of-milliseconds theme color fade.
 fn repaint_nudge_theme(theme: Theme) -> Theme {
     Theme {
-        danger_active: theme.danger_active.alpha(0.99),
+        motion: theme.motion + 0.001,
         ..theme
     }
 }
@@ -1980,17 +1985,27 @@ impl App for TrayApp {
         } else {
             Locale::zh_cn()
         };
+        let frame_elapsed = ui.elapsed();
+        if self.repaint_frame != Some(frame_elapsed) {
+            self.repaint_frame = Some(frame_elapsed);
+            // Frame after reveal: 3 -> 2 (paint nudged), next frame 2 -> 1
+            // (restore and repaint whole), then back to idle.
+            self.show_repaint = match self.show_repaint {
+                3 => 2,
+                2 => 1,
+                1 => 0,
+                other => other,
+            };
+        }
         ui.set_locale(locale);
         ui.set_appearance(appearance_from_setting(&self.settings.appearance));
         match self.show_repaint {
             2 => {
-                self.show_repaint = 1;
                 let (light, dark) = window_themes();
                 ui.set_themes(repaint_nudge_theme(light), repaint_nudge_theme(dark));
                 ui.request_repaint();
             }
             1 => {
-                self.show_repaint = 0;
                 let (light, dark) = window_themes();
                 ui.set_themes(light, dark);
             }
