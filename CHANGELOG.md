@@ -7,14 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-21
+
 ### Changed
 
 - Renamed the Rust crate directory from `src-tauri` to `app`, since the application no longer depends on Tauri.
-- Refreshed the README screenshots for the CPUI interface.
+- Refreshed the README screenshots for the CPUI interface, with server, hub, profile and adapter details redacted.
+- Reworked the settings choices into segmented toggle groups, aligned the default account selector with the other rows on wide windows, and removed the config-directory subtitle.
+- The auto-save status line only appears while saving or after a change instead of always showing an idle hint.
+- Reduced the initial window height cap to 600 px for a more compact default window.
+- Added a starting state across the overview, profiles, adapter page, tray menu, tooltip and status while the launch-time client service start is in progress, and applied the resulting overview immediately when it finishes.
+- Kept the main window opaque on X11 with a background matching the page, avoiding the white flash before the first frame is painted.
+- Quitting from the tray now removes the tray icon immediately instead of leaving it visible while the client shuts down.
 
 ### Fixed
 
+- Reopening the hidden window from the tray on X11 now triggers a full repaint after it is mapped again, fixing the blank window.
+- Avoided a false prompt to switch SoftEther clients while the service is starting and the live account list is still empty.
 - The sidebar app icon now uses the high-resolution bitmap and stays sharp on HiDPI displays.
+- The RPM package no longer owns the system polkit directories.
+- The release workflow now checks the actual `soft-ether-tray` binary path after installing the RPM.
 
 ## [0.6.0] - 2026-12-20
 
@@ -210,7 +222,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows 11 (Fluent) and Deepin 25 interface styles.
 - Bundled SoftEther client binaries, polkit policy, and privileged network helper.
 
-[Unreleased]: https://github.com/ja-plus/softether-tray/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/ja-plus/softether-tray/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/ja-plus/softether-tray/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ja-plus/softether-tray/compare/v0.5.5...v0.6.0
 [0.5.5]: https://github.com/ja-plus/softether-tray/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/ja-plus/softether-tray/compare/v0.5.3...v0.5.4
